@@ -18,6 +18,9 @@ import {
 } from "../art/draw";
 import { sfx } from "../audio";
 import { reduced } from "../ui/motion";
+import { anchorFits, anchorOf } from "./anchor";
+
+export { anchorFits, anchorOf };
 
 type Tw = { t0: number; dur: number; step: (k: number) => void; done?: () => void; ease: (k: number) => number };
 
@@ -114,8 +117,13 @@ export class VanView {
   private sizeKey = "";
   private tickErr = false;
   private ready = false;
-  /** where each piece's full shape was anchored when first seen (strapped pieces keep their art) */
-  private anchors = new Map<number, [number, number]>();
+  /**
+   * Where each piece's full shape was anchored when first seen (strapped pieces keep their art).
+   * Keyed by uid, but checked against the piece's kind and cells on every sync: after a race the
+   * bounced optimistic piece and the winner's piece share a uid, and a stale anchor would draw the
+   * winner on the wrong cells.
+   */
+  private anchors = new Map<number, { kind: PieceKind; at: [number, number] }>();
 
   constructor(private host: HTMLElement, private h: VanHandlers) {}
 
@@ -275,6 +283,8 @@ export class VanView {
     for (const c of this.fxC.removeChildren()) c.destroy();
     this.info = info;
     this.vanDx = 0; this.vanDy = 0;
+    // anchors of pieces whose cells no longer match are recomputed in sync()
+    for (const [uid, a] of this.anchors) { const p = st.pieces[uid]; if (!p || !anchorFits(a, p.kind, p.cells)) this.anchors.delete(uid); }
     this.drawStreet(true);
     this.sync(st, true);
   }
@@ -302,8 +312,9 @@ export class VanView {
       const d = PIECES[p.kind];
       const minX = Math.min(...p.cells.map((i) => i % 8)), minY = Math.min(...p.cells.map((i) => Math.floor(i / 8)));
       // the anchor of the full piece: the first full-shape cell offset that matches
-      let anchor = this.anchors.get(p.uid);
-      if (!anchor) { anchor = anchorOf(p.kind, p.cells) ?? [minX, minY]; this.anchors.set(p.uid, anchor); }
+      const cached = this.anchors.get(p.uid);
+      let anchor = cached && anchorFits(cached, p.kind, p.cells) ? cached.at : null;
+      if (!anchor) { anchor = anchorOf(p.kind, p.cells) ?? [minX, minY]; this.anchors.set(p.uid, { kind: p.kind, at: anchor }); }
       const keep = p.cells.map((i) => (Math.floor(i / 8) - anchor[1]) * d.w + ((i % 8) - anchor[0]));
       const full = keep.length === d.cells.length;
       const key = `${p.kind}|${full ? "*" : keep.join(",")}|${Math.round(this.cell * this.res)}`;
@@ -633,7 +644,7 @@ export class VanView {
     s.key = key;
     s.x = this.cx(ax) + (d.w * this.cell) / 2;
     s.y = this.cy(ay) + d.h * this.cell;
-    this.anchors.set(uid, [ax, ay]);
+    this.anchors.set(uid, { kind, at: [ax, ay] });
     const sp = s;
     sp.drop = 0.5;
     this.tween(DUR.drop, (k) => { sp.drop = 0.5 * (1 - k); }, easeFall, () => { sp.vq -= 7; });
@@ -868,21 +879,6 @@ export class VanView {
     if (this.ghost && this.ghost.lines.length) this.drawGhost(now);
     if (now - this.streetAt > 60_000) { this.streetAt = now; this.drawStreet(); }
   }
-}
-
-/** The anchor (top-left of the full shape) of a piece given the cells it still has. */
-export function anchorOf(kind: PieceKind, cells: number[]): [number, number] | null {
-  const d = PIECES[kind];
-  const set = new Set(cells);
-  for (let ay = -d.h; ay < 8; ay++) for (let ax = -d.w; ax < 8; ax++) {
-    let ok = true;
-    for (const i of cells) {
-      const rx = (i % 8) - ax, ry = Math.floor(i / 8) - ay;
-      if (!d.cells.some(([x, y]) => x === rx && y === ry)) { ok = false; break; }
-    }
-    if (ok && set.size) return [ax, ay];
-  }
-  return null;
 }
 
 const PIECES_W = (p: PSprite) => PIECES[p.key.split("|")[0] as PieceKind]?.w ?? 1;
