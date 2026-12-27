@@ -309,7 +309,9 @@ function applyNote(st: VanState, e: NoteEv): LogEntry {
 
 /**
  * Apply one event (mutates `st`). Rollovers up to the event's day are applied first; their log
- * entries come before the event's own entry.
+ * entries come before the event's own entry. Only for events that come after every event already
+ * applied in (ts, id) order (a live echo, a bot, solo play). A late event with an earlier (ts, id)
+ * needs a full `replay()`.
  */
 export function applyEvent(st: VanState, e: GameEv): LogEntry[] {
   if (e.van !== st.van.id) return [{ id: e.id, outcome: "other", fx: [] }];

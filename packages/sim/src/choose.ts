@@ -2,7 +2,7 @@
  * Which van the room plays, how the next van is set up, when the end is final and which vans a
  * player gets credit for. Never the local clock for decisions that must agree across clients.
  */
-import { LIST_MIN } from "./list";
+import { LIST_MIN, listLength } from "./list";
 import { replay } from "./replay";
 import type { GameEv, Mxid, VanEv, VanState } from "./types";
 import { vanDays } from "./van";
@@ -52,8 +52,8 @@ export function nextVan(prev: PrevVan | null, now: number, off: number, crew: nu
   Omit<VanEv, "id" | "sender" | "ts"> {
   const gen = prev ? Math.min(999, prev.gen + 1) : 1;
   let adj = prev ? prev.adj + (prev.ended === "honk" ? 2 : -2) : 0;
-  adj = Math.max(LIST_MIN - 6 - 2 * crew, Math.min(16, adj));
-  adj = Math.max(-16, adj);
+  // never below the minimum list length for this crew, and inside the event's −16..16 range
+  adj = Math.max(-16, LIST_MIN - listLength(crew, 0), Math.min(16, adj));
   return { gen, seed: seed >>> 0, off: Math.max(-720, Math.min(840, Math.round(off))), days: vanDays(now, off), crew: Math.max(1, Math.min(CREW_MAX, crew)), adj };
 }
 
