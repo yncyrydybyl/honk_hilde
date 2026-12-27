@@ -1,8 +1,8 @@
 /**
  * Zero-dependency static server for the built widget (Node >= 23 runs this .ts directly).
  *
- *   node e2e/lib/serve.ts --dir apps/widget/dist --port 4420 --csp            # http, local specs
- *   node e2e/lib/serve.ts --dir apps/widget/dist --port 8453 --https --csp    # https://localhost for Element
+ *   node e2e/lib/serve.ts --dir apps/widget/dist --port 4437 --csp            # http, local specs
+ *   node e2e/lib/serve.ts --dir apps/widget/dist --port 8457 --https --csp    # https://localhost for Element
  *
  * With --csp it also sends the Content-Security-Policy from dist/index.html's meta tag as a header
  * (what a production server sends), so CSP regressions fail here first. A self-signed certificate
@@ -79,7 +79,7 @@ export function startServer(o: { dir: string; port: number; https?: boolean; csp
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2);
   const get = (k: string, d?: string) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : d; };
-  const port = Number(get("--port", "4420"));
+  const port = Number(get("--port", "4437"));
   startServer({ dir: get("--dir", DIST)!, port, https: a.includes("--https"), csp: a.includes("--csp") });
   console.log(`[serve] ${a.includes("--https") ? "https" : "http"}://localhost:${port}/`);
 }

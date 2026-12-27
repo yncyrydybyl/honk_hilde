@@ -10,8 +10,8 @@
  */
 import { defineConfig, devices } from "@playwright/test";
 
-export const LOCAL_PORT = 4420;
-export const HTTPS_PORT = 8453;
+export const LOCAL_PORT = 4437;
+export const HTTPS_PORT = 8457;
 
 const argv = process.argv.join(" ");
 const picked = [...argv.matchAll(/--project[= ](\S+)/g)].map((m) => m[1]);
@@ -21,10 +21,10 @@ const NO_THROTTLE = ["--disable-background-timer-throttling", "--disable-rendere
 
 const servers = [];
 if (wants("local") || wants("sizes")) {
-  servers.push({ command: `node lib/serve.ts --port ${LOCAL_PORT} --csp`, url: `http://localhost:${LOCAL_PORT}/healthz`, reuseExistingServer: true });
+  servers.push({ command: `node lib/serve.ts --port ${LOCAL_PORT} --csp`, url: `http://localhost:${LOCAL_PORT}/healthz`, reuseExistingServer: false });
 }
 if (wants("element")) {
-  servers.push({ command: `node lib/serve.ts --port ${HTTPS_PORT} --https --csp`, url: `https://localhost:${HTTPS_PORT}/healthz`, ignoreHTTPSErrors: true, reuseExistingServer: true });
+  servers.push({ command: `node lib/serve.ts --port ${HTTPS_PORT} --https --csp`, url: `https://localhost:${HTTPS_PORT}/healthz`, ignoreHTTPSErrors: true, reuseExistingServer: false });
 }
 
 export default defineConfig({
