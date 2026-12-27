@@ -114,7 +114,8 @@ button.pill:active { transform: scale(1.05, .9); transition-duration: 70ms; }
 .piece.off { opacity: .45; cursor: default; filter: grayscale(.5); }
 .piece.lifted { opacity: .25; }
 .curb-item .tag { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); font-size: 9px; font-weight: 800; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 6px; padding: 0 4px; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
-.curb-item.furn { padding-bottom: 12px; }
+.curb-item.furn { padding-bottom: 14px; min-width: 88px; }
+.curb-item.furn .tag { max-width: 100%; }
 
 .tray { background: var(--paper); border: var(--line) solid var(--ink); border-radius: 12px; padding: 4px 6px 6px; box-shadow: var(--sh); }
 .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
