@@ -225,14 +225,16 @@ export class App {
       actions: h("div", { class: "actions" }),
       toasts: h("div", { class: "toasts", "aria-live": "polite" }),
     };
+    this.els.side = h("div", { class: "side" }, this.els.curb, this.els.tray, this.els.actions);
     this.ui.replaceChildren(h("div", { class: `screen van-screen ${game.kind}` },
       this.els.hud, this.els.news,
-      h("div", { class: "main" }, stage, h("div", { class: "side" }, this.els.curb, this.els.tray, this.els.actions)),
+      h("div", { class: "main" }, stage, this.els.side),
       this.els.toasts));
     const view = new VanView(stage, {
       onCellTap: (x, y) => this.cellTap(x, y),
       onCellLong: (x, y) => this.cellLong(x, y),
       onHooray: () => this.hooray(),
+      reserveRight: () => (matchMedia("(min-aspect-ratio: 5/4)").matches ? this.els.side?.offsetWidth ?? 0 : 0),
     });
     this.view = view;
     void view.init().then(() => {

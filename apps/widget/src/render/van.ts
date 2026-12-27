@@ -56,6 +56,11 @@ export interface VanHandlers {
   onCellLong: (x: number, y: number) => void;
   /** a strap with 2+ lines (the hooray: the UI adds DOM confetti and a flash) */
   onHooray?: (lines: number) => void;
+  /**
+   * Landscape: CSS px on the right that the side panel covers below the street strip. The street
+   * spans the whole width; the van grid is centred in what is left.
+   */
+  reserveRight?: () => number;
 }
 
 /** A piece sprite with its squash spring. */
@@ -96,6 +101,8 @@ export class VanView {
   private gx = 0;
   private gy = 0;
   private gsize = 0;
+  /** width of the area the grid is centred in (W minus the side panel in landscape) */
+  private GW = 0;
   private res = 1;
   private hour = -1;
   private ro: ResizeObserver | null = null;
@@ -180,16 +187,21 @@ export class VanView {
     if (this.app.renderer.width !== W || this.app.renderer.height !== H) this.app.renderer.resize(W, H);
     const sizeChanged = W !== this.W || H !== this.H;
     this.W = W; this.H = H;
-    this.sh = Math.round(Math.max(64, Math.min(150, H * 0.22)));
-    const pad = 8;
-    const avail = Math.min(W - pad * 2, H - this.sh - pad * 2);
+    const R = Math.max(0, Math.min(W * 0.6, this.h.reserveRight?.() ?? 0));
+    this.GW = W - R;
+    // a lower street strip on short screens leaves more room for the grid
+    this.sh = Math.round(Math.max(52, Math.min(150, H * (H < 460 ? 0.16 : 0.22))));
+    const padX = 8, padTop = 4, padBottom = Math.round(Math.max(10, Math.min(24, H * 0.025)));
+    const avail = Math.min(this.GW - padX * 2, H - this.sh - padTop - padBottom);
     this.gsize = Math.max(80, Math.floor(avail));
     const inner = this.gsize * 0.94;
     this.cell = inner / 8;
-    this.gx = Math.round((W - this.gsize) / 2);
-    this.gy = Math.round(this.sh + (H - this.sh - this.gsize) / 2);
+    this.gx = Math.round((this.GW - this.gsize) / 2);
+    this.gy = Math.round(this.sh + padTop + (H - this.sh - padTop - padBottom - this.gsize) / 2);
     this.cargo.position.set(this.gx, this.gy);
-    const key = `${W}|${this.sh}|${this.gsize}`;
+    // the side panel starts under the street strip (landscape CSS reads this)
+    this.host.parentElement?.style.setProperty("--street-h", `${this.sh}px`);
+    const key = `${W}|${this.GW}|${this.sh}|${this.gsize}`;
     if (sizeChanged && key !== this.sizeKey) {
       this.sizeKey = key;
       // textures are drawn at the shown size: redraw them, but free the old ones only later
@@ -242,11 +254,12 @@ export class VanView {
     this.streetBg.texture = this.texFrom(`street|${W}|${sh}|${hour}`, () => drawStreet(W, sh, hour, this.res));
     this.streetBg.width = W; this.streetBg.height = sh;
     // the van, centre-right, wheels on the street
-    const vw = Math.min(W * 0.5, sh * 2.1), vh = vw * 0.46;
+    const GW = this.GW || W;
+    const vw = Math.min(GW * 0.5, sh * 2.1), vh = vw * 0.46;
     const stickers = this.info?.stickers ?? 0, label = this.info?.vanLabel ?? "";
     this.vanSp.texture = this.texFrom(`van|${Math.round(vw)}|${stickers}|${label}`, () => drawVanSide(vw, vh, this.res, stickers, label));
     this.vanSp.width = vw; this.vanSp.height = vh;
-    this.vanBox.position.set(Math.round(W * 0.5 - vw * 0.12), Math.round(sh * 0.97 - vh));
+    this.vanBox.position.set(Math.round(GW * 0.5 - vw * 0.12), Math.round(sh * 0.97 - vh));
     this.vanBox.pivot.set(0, 0);
     this.tower.position.set(vw * 0.06, vh * 0.18 - 3);
     const ds = vh * 0.34;
@@ -256,7 +269,7 @@ export class VanView {
     // Hilde by her door
     const ps = sh * 0.5;
     this.hildeTex(ps);
-    this.hilde.position.set(Math.min(W * 0.3, sh * 1.1) + 2, sh * 0.97 - ps * 1.4);
+    this.hilde.position.set(Math.min(GW * 0.3, sh * 1.1) + 2, sh * 0.97 - ps * 1.4);
     const fs = sh * 0.46;
     this.ferdlSp.texture = this.texFrom(`ferdl|${Math.round(fs)}`, () => drawPerson("ferdl", "happy", fs * this.res));
     this.ferdlSp.width = fs; this.ferdlSp.height = fs * 1.4;
