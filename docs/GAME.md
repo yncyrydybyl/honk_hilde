@@ -102,7 +102,7 @@ A few placements a day suit the slow pace of a family chat. The rules are obviou
   - **Deliveries**: at each day start, the day's share of Hilde's list is put on the Curb (`L<listIndex>`). Delivery plan: day d gets `ceil(undelivered / max(1, lastDeliveryDay − d + 1))` items, where `lastDeliveryDay = days − 2` (everything is on the curb two days before departure, so there is time to strap it).
   - **Bounced pieces**: an own-tray placement that does not fit on replay (someone was faster) puts that piece on the Curb (`B<eventId>`), with a toast to its owner: "Cousin Mo got there first, your box is on the curb."
   - **Cat knock-offs** (`K<day>`) and **Ferdl carry-outs** (`F<eventId>`), see §3.5 and §3.6.
-- **Curb limits**: each mover may place at most **2 curb pieces per day** (on top of their 3 tray pieces), so one eager player cannot do the whole list alone. Moving boxes on the Curb above 10 are dropped oldest first; list items are never dropped.
+- **Curb limits**: each mover may place only a few **curb pieces per day** (on top of their 3 tray pieces), so one eager player cannot do the whole list alone. The allowance depends on the crew (tuned by the bot tests, `BALANCE.curbPerDay` in `list.ts`): crew 1 → 4, crew 2 → 2, crew 3-8 → 1. Moving boxes on the Curb above 10 are dropped oldest first; list items are never dropped.
 - Placing a curb piece that someone else already took is not an error: the event is ignored and its sender gets "Oma Hilde says: that one is already in the van".
 
 ### 3.4 Strapping, the roof rack and the list
@@ -120,7 +120,7 @@ A few placements a day suit the slow pace of a family chat. The rules are obviou
 
 - At van start Pfeffer sits on a seeded empty cell. At each day rollover the sim moves her to the **snuggest empty cell**: the most orthogonal neighbours that are filled or a wall. Ties go to the seeded rng `(seed, day)`.
 - The cat cell cannot be filled, so her row and column can never be strapped while she is there.
-- **Lure**: placing the cat basket so that it touches her orthogonally makes her hop in at once (+15 TP, Cat Whisperer). Her old cell becomes empty. If an empty basket is in the van at a rollover, she goes into it instead of moving (she loves her basket).
+- **Lure**: placing the cat basket so that it touches her orthogonally makes her hop in at once (+15 TP, Cat Whisperer). Her old cell becomes empty. If an empty (not yet packed) basket is in the van at a rollover, she goes into it instead of moving (she loves her basket); its placer gets the same +15 TP and Cat Whisperer.
 - **Dashboard**: once the basket with Pfeffer in it is packed (strapped), she rides on the dashboard for the rest of the van and stops blocking.
 - **Walled in**: if all 4 neighbours are filled or walls at a rollover, she meows, escapes to a seeded random empty cell, and knocks the most recently placed unstrapped 1-cell piece (if any) onto the Curb (`K<day>`).
 - **No empty cell** at rollover: she naps on the roof rack until a cell frees up (no blocking).
@@ -128,7 +128,7 @@ A few placements a day suit the slow pace of a family chat. The rules are obviou
 
 ### 3.6 Neighbour Ferdl
 
-- Once per mover per day, if none of the mover's remaining tray pieces and none of the curb pieces they may still place fit anywhere (a jam, checked by the engine), they can call Ferdl.
+- Once per mover per day, if the mover still has something to place today (an unused tray piece, or curb allowance left while the Curb is not empty) and none of it fits anywhere (a jam, checked by the engine), they can call Ferdl. With nothing left to place you are not jammed.
 - Ferdl carries one unstrapped **moving box** (never a list item) chosen by the caller out to the Curb (`F<eventId>`). Its cells empty out, so the box can be placed again.
 - A Ferdl event that does not meet the rule on replay is ignored.
 
@@ -143,7 +143,7 @@ A few placements a day suit the slow pace of a family chat. The rules are obviou
 
 - **Van start** (any member, when no van is running or the last one ended): `days` = days until the next Sunday in the starter's local time, plus 7 if that is fewer than 4 (so 4..10 days). The last play day is Sunday (`day = days − 1`).
 - **Crew** = 1 + distinct senders of any `io.honkhilde.*` event in the last 48 h (as seen by the starter), capped at 8. Stored in the event.
-- **List length** = `clamp(6 + 2·crew + gen_adjust, 6, 22)`, tuned by bot tests (§5.2). `clock` and `basket` are always on it; the rest is a seeded pick.
+- **List length** = `clamp(base[crew] + adj, 6, 30)` with `base` = 6, 9, 9, 12, 16, 19, 22, 25 for crews 1..8, tuned by the bot tests together with the curb allowance (§5.2, `BALANCE` in `list.ts`). `clock` and `basket` are always on it (the basket in the first half of the delivery order); the rest is a seeded pick that cycles through the generation's shuffled pool.
 - **Full departure (Honk!)**: as soon as the last list item is packed, Hilde climbs in and drives off honking, with confetti and Pfeffer on the dashboard (if she was never lured into the basket, she jumps onto the dashboard at the last second anyway). Everyone with at least one placement in this van gets **Honk Honk!**. Placements after completion are ignored.
 - **Second trip**: if the rollover past the last day arrives first, the van leaves with what is packed. Hilde shrugs, makes coffee, and the van screen shows "X of Y packed, second trip next week". No one is blamed.
 - The end is counted only after a **4 s settle grace** with no pending local events (Sorting Socks `settleEnd`). Credits are idempotent per van id.
@@ -173,7 +173,7 @@ A few placements a day suit the slow pace of a family chat. The rules are obviou
 
 ### 5.2 Balance targets (pinned as unit tests in `packages/sim/test/balance.test.ts`)
 
-- Greedy bot crews of 1, 2, 4 and 8, each mover placing all tray pieces and their 2 curb pieces with 60% daily attendance, finish the list in **60-90%** of 500 seeds for a 6-day van.
+- Greedy bot crews of 1, 2, 4 and 8, each mover placing all tray pieces and their curb allowance with 60% daily attendance, finish the list in **60-90%** of 500 seeds for a 6-day van. Measured (v0.1): crew 1 65%, 2 81%, 3 78%, 4 81%, 5 77%, 6 80%, 7 85%, 8 82%; no jams; the cat is lured or escapes in 88-97% of vans. Re-measure with `runBots` after any rule change.
 - No van jams into a state with no legal move for all movers for 2 days in a row in more than 5% of seeds (Ferdl included).
 - A crew of 8 with 100% attendance does not finish before day 2 in more than 10% of seeds (no instant win).
 - The cat is lured or escapes at least once in 80% of vans (she matters but does not dominate).
@@ -213,17 +213,17 @@ All content carries `v: 1`. Every `parse*` validates types, ranges and lengths a
 | `io.honkhilde.ferdl` | timeline | `{v:1, van, day, x, y}` |
 | `io.honkhilde.mover` | state, `state_key` = own mxid (timeline fallback) | `{v:1, color, medals, garage, vans, ts}` |
 | `io.honkhilde.hello` | timeline | `{v:1}` |
-| `io.honkhilde.digest` | timeline | `{v:1, re?, part, of, vans, evs, movers}` |
+| `io.honkhilde.digest` | timeline | `{v:1, re?, part, of, vans, who, evs, movers}` |
 | `io.honkhilde.daily` | timeline (stretch, §6.4) | `{v:1, van, day}` |
 
 Field rules:
 
-- **van**: `gen` integer 1..999; `seed` uint32; `off` integer −720..840 (minutes); `days` 4..10; `crew` 1..8; `adj` integer −16..16 (list length adjustment from earlier vans, recomputed and checked by the receiver from the visible history when possible; clamped either way). List and cat start are derived from `seed`, `crew`, `adj`, `gen`.
+- **van**: `gen` integer 1..999; `seed` uint32; `off` integer −720..840 (minutes); `days` 4..10; `crew` 1..8; `adj` integer −16..16 (list length adjustment from earlier vans, set by the starter with `nextVan()`). Receivers trust `adj` within its range and do not recompute it: clients with different partial history would otherwise build different lists, and a forged `adj` only changes the list length of a cooperative van. List and cat start are derived from `seed`, `crew`, `adj`, `gen`.
 - **place**: `van` = van event id (≤ 255 chars); `day` must equal the day derived from the event's `origin_server_ts`, else dropped; `src` is `{slot: 0|1|2}` (own tray) or `{curb: curbId}` with `curbId` matching `^(L\d{1,2}|K\d{1,2}|[BF]\$[^\s]{1,250})$`; `x`, `y` 0..7 = the piece's top-left anchor. Validation in replay: the slot exists in `deal(seed, day, sender)` and was not used by this sender today; curb pieces exist on the Curb right now and the sender has placed fewer than 2 today; `day` ≤ `days − 1` and the van has not ended. Invalid → ignored. Valid but not fitting → own-slot piece goes to the Curb, curb piece stays where it is.
 - **note**: `cells` 1..4 distinct `[x, y]` pairs, 0..7 each; `preset` one of the quick-pick ids (`sofa_here`, `dont_block`, `clock_corner`, `your_turn`, `lure_cat`); `text` ≤ 40 chars after trimming and stripping control characters, rendered as text only; `want` an existing piece kind. At least one of `preset` or `text`. The sender's newest note (by `(ts, id)`) replaces their older ones.
 - **ferdl**: `day` as for place; `x`, `y` a cell of an unstrapped moving box. Valid only once per sender per day and only in a jam (§3.6).
 - **mover**: `color` 0..5; `medals` ≤ 32 known medal ids; `garage` 0..999999 (best Practice Garage score); `vans` 0..9999 (vans this player helped honk off); `ts` ms (client clock, only to pick the newer copy). Display name from `m.room.member`.
-- **digest**: `vans` ≤ 3 (the current van and its two predecessors, needed for `gen`/`adj`); `evs` = compact rows for the current van's place/note/ferdl events: `[id, senderIdx, ts, typeCode, ...fields]` with a sender table, ≤ 400 rows; `movers` ≤ 60. One digest must serialise to ≤ 48 KB; if it would not, split into `part`/`of` (≤ 4 parts). Merge is **add-only**: events by id, mover only when its `ts` is newer, your own mover only when you have none. Pending local events never go into digests. Digest rows are as trusted as Sorting Socks digests (sender claimed by the peer); the replay validates every row like a live event.
+- **digest**: `vans` ≤ 3 (the current van first, then up to two predecessors, needed for `gen`/`adj`), each `{id, sender, ts, ...van content}`; `evs` = compact rows for the current van's place/note/ferdl events: `[id, senderIdx, ts, typeCode, ...fields]` (0 place: `day, slot|curbId, x, y`; 1 note: `flatCells, preset|0, text|0, want|0`; 2 ferdl: `day, x, y`) with the sender table in `who` (≤ 400), ≤ 400 rows, superseded notes left out; `movers` ≤ 60. One digest must serialise to ≤ 48 KB; if it would not, split into `part`/`of` (≤ 4 parts). Merge is **add-only**: events by id, mover only when its `ts` is newer, your own mover only when you have none. Pending local events never go into digests. Digest rows are as trusted as Sorting Socks digests (sender claimed by the peer); the replay validates every row like a live event.
 
 Medals and progress are custom `fromWidget` actions, not events: `io.marcade.medal {id, name, icon}` and `io.marcade.progress {stars, level}`, always `.catch(() => undefined)`, each medal at most once per session. `level` = number of vans this player helped honk off + 1.
 
@@ -324,7 +324,7 @@ packages/sim/src/  types.ts (the contract), rng.ts (mulberry32 + hash32), pieces
                    replay.ts (sort, rollovers, validate, apply; returns snapshot + phases + per-player TP + news),
                    choose.ts (chooseVan, settleEnd, vansToCredit), parse.ts (parseVan/Place/Note/Ferdl/Mover),
                    digest.ts (build/compact/split/parse/merge), medals.ts, stars.ts, solo.ts (Practice Move, Daily Van, Garage),
-                   bot.ts (greedy crews for balance tests)
+                   bot.ts (greedy crews for balance tests, `BOT` heuristic weights)
 apps/widget/src/   main.ts, clock.ts (dev clock shift), state.ts (Store: replay, pending events, credits, news),
                    net/room.ts (MatrixRoom + LocalRoom), net/sync.ts (hello + digest), net/power.ts,
                    net/capabilities.ts, net/marcade.ts, render/van.ts (Pixi van, pieces, cat, tower),

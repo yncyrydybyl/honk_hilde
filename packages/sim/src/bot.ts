@@ -9,7 +9,7 @@ import { PIECES } from "./pieces";
 import { applyEvent, newVan, placeable, jammed, rollTo } from "./replay";
 import { Rng, hash32 } from "./rng";
 import { H, W, type GameEv, type Mxid, type PieceKind, type Src, type VanEv, type VanState } from "./types";
-import { cellsAt, dayStart, idx, neighbours } from "./van";
+import { dayStart, idx, neighbours } from "./van";
 
 /** bot heuristic weights (mutable for the balance tools) */
 export const BOT = { progress: 3 };
@@ -22,54 +22,81 @@ export interface Candidate {
   score: number;
 }
 
+const NB: number[][] = [];
+const WL: number[] = [];
+for (let i = 0; i < W * H; i++) {
+  const { n, walls } = neighbours(i);
+  NB.push(n);
+  WL.push(walls);
+}
+const ROWS = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, k) => idx(k, r)));
+const COLS = Array.from({ length: W }, (_, c) => Array.from({ length: H }, (_, k) => idx(c, k)));
+const mark = new Uint8Array(W * H);
+const seenLine = new Uint8Array(W + H);
+
 /** Heuristic value of placing `kind` at (x, y); null if it does not fit. */
 export function evalMove(st: VanState, kind: PieceKind, x: number, y: number, listItem: boolean): number | null {
-  const cells = cellsAt(kind, x, y);
-  if (!cells) return null;
+  const d = PIECES[kind];
+  if (x < 0 || y < 0 || x + d.w > W || y + d.h > H) return null;
+  const g = st.grid;
   const cat = st.cat.mode === "van" ? st.cat.at : -1;
-  for (const i of cells) if (st.grid[i] !== 0 || i === cat) return null;
-  const filled = (i: number) => st.grid[i] !== 0 || cells.includes(i);
-  // lines it would close, and list items those lines would pack
+  const cells: number[] = [];
+  for (const [dx, dy] of d.cells) {
+    const i = (y + dy) * W + x + dx;
+    if (g[i] !== 0 || i === cat) return null;
+    cells.push(i);
+  }
+  for (const i of cells) mark[i] = 1;
+  // lines it would close, nearly full lines it builds on, and list items closed lines would pack
   let lines = 0;
-  let packs = 0;
-  const rows = new Set(cells.map((i) => Math.floor(i / W)));
-  const cols = new Set(cells.map((i) => i % W));
-  const packedHere = new Set<number>();
   let progress = 0;
-  const check = (line: number[]) => {
-    const f = line.filter(filled).length;
-    if (f < line.length) {
-      // lines that are nearly full are worth building on (but not ones the cat blocks)
-      if (!line.includes(cat)) progress += (f * f) / 8;
-      return;
+  let packedHere: number[] | null = null;
+  seenLine.fill(0);
+  for (const ci of cells) {
+    for (let side = 0; side < 2; side++) {
+      const li = side === 0 ? Math.floor(ci / W) : H + (ci % W);
+      if (seenLine[li]) continue;
+      seenLine[li] = 1;
+      const line = side === 0 ? ROWS[li]! : COLS[li - H]!;
+      let f = 0;
+      let hasCat = false;
+      for (const i of line) {
+        if (g[i] !== 0 || mark[i] === 1) f++;
+        if (i === cat) hasCat = true;
+      }
+      if (f < line.length) {
+        if (!hasCat) progress += (f * f) / 8;
+        continue;
+      }
+      lines++;
+      for (const i of line) {
+        const p = st.pieces[g[i]!];
+        if (p && p.list >= 0 && !st.packed[p.list]) {
+          packedHere ??= [];
+          if (!packedHere.includes(p.list)) packedHere.push(p.list);
+        }
+      }
     }
-    lines++;
-    for (const i of line) {
-      const p = st.pieces[st.grid[i]!];
-      if (p && p.list >= 0 && !st.packed[p.list]) packedHere.add(p.list);
-    }
-  };
-  for (const r of rows) check(Array.from({ length: W }, (_, k) => idx(k, r)));
-  for (const c of cols) check(Array.from({ length: H }, (_, k) => idx(c, k)));
-  packs = packedHere.size + (listItem && lines ? 1 : 0);
-  // snug: edges touching walls or filled cells
+  }
+  const packs = ((packedHere as number[] | null)?.length ?? 0) + (listItem && lines ? 1 : 0);
+  // snug: edges touching walls or filled cells; holes: empty neighbours that would be fully enclosed
   let snug = 0;
   let holes = 0;
   for (const i of cells) {
-    const { n, walls } = neighbours(i);
-    snug += walls;
-    for (const j of n) {
-      if (cells.includes(j)) continue;
-      if (st.grid[j] !== 0) snug++;
+    snug += WL[i]!;
+    for (const j of NB[i]!) {
+      if (mark[j]) continue;
+      if (g[j] !== 0) snug++;
       else if (j !== cat) {
-        // an empty neighbour that would be fully enclosed afterwards is a hole only a small box can fill
-        const nb = neighbours(j);
-        if (nb.n.every((q) => filled(q) || q === cat)) holes++;
+        let enclosed = true;
+        for (const q of NB[j]!) if (g[q] === 0 && mark[q] === 0 && q !== cat) { enclosed = false; break; }
+        if (enclosed) holes++;
       }
     }
   }
   let lure = 0;
-  if (kind === "basket" && cat >= 0 && cells.some((i) => neighbours(cat).n.includes(i))) lure = 1;
+  if (kind === "basket" && cat >= 0) for (const i of cells) if (NB[cat]!.includes(i)) lure = 1;
+  for (const i of cells) mark[i] = 0;
   return lines * 40 + packs * 60 + lure * 80 + snug * 2 - holes * 6 + cells.length + progress * BOT.progress;
 }
 

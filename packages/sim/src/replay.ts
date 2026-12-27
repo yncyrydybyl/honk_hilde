@@ -199,7 +199,7 @@ function applyPlace(st: VanState, e: PlaceEv): LogEntry {
   const fx: Fx[] = [];
   const res = (outcome: Outcome): LogEntry => ({ id: e.id, outcome, fx });
   if (!checkDay(st, e)) return res("invalid");
-  const use = useOf(st, e.sender);
+  const use: DayUse = st.used[e.sender] ?? { slots: [], curb: 0, ferdl: false };
   let kind: PieceKind;
   let item: CurbItem | undefined;
   if ("slot" in e.src) {
@@ -214,6 +214,7 @@ function applyPlace(st: VanState, e: PlaceEv): LogEntry {
   }
   if (!fits(st, kind, e.x, e.y)) {
     if (!("slot" in e.src)) return res("nofit");
+    st.used[e.sender] = use;
     use.slots.push(e.src.slot);
     const curb = `B${e.id}`;
     addCurb(st, { id: curb, kind, list: -1, from: e.sender }, fx);
@@ -225,6 +226,7 @@ function applyPlace(st: VanState, e: PlaceEv): LogEntry {
   const p: Piece = { uid: st.nextUid++, kind, by: e.sender, cells, list: item ? item.list : -1, strapped: false, day: st.day, ev: e.id };
   st.pieces[p.uid] = p;
   for (const i of cells) st.grid[i] = p.uid;
+  st.used[e.sender] = use;
   if (item) {
     st.curb = st.curb.filter((c) => c !== item);
     use.curb++;
@@ -272,8 +274,7 @@ function applyFerdl(st: VanState, e: FerdlEv): LogEntry {
   const fx: Fx[] = [];
   const res = (outcome: Outcome): LogEntry => ({ id: e.id, outcome, fx });
   if (!checkDay(st, e)) return res("invalid");
-  const use = useOf(st, e.sender);
-  if (use.ferdl) return res("invalid");
+  if (st.used[e.sender]?.ferdl) return res("invalid");
   const p = st.pieces[st.grid[idx(e.x, e.y)] ?? 0];
   if (!p || !isBox(p.kind) || p.strapped) return res("invalid");
   if (!jammed(st, e.sender)) return res("invalid");
@@ -281,7 +282,7 @@ function applyFerdl(st: VanState, e: FerdlEv): LogEntry {
   removePiece(st, p);
   const curb = `F${e.id}`;
   addCurb(st, { id: curb, kind: p.kind, list: -1 }, fx);
-  use.ferdl = true;
+  useOf(st, e.sender).ferdl = true;
   pl(st, e.sender).ferdl++;
   fx.push({ t: "ferdl", by: e.sender, curb, kind: p.kind, cells });
   return res("ok");
