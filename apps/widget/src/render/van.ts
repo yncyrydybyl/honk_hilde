@@ -11,7 +11,7 @@
  */
 import "pixi.js/unsafe-eval";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
-import { PIECES, type Fx, type LogEntry, type Mxid, type PieceKind, type VanState } from "@honkhilde/sim";
+import { PIECES, type Fx, type LogEntry, type Mxid, type Note, type PieceKind, type VanState } from "@honkhilde/sim";
 import {
   drawBundle, drawCat, drawFloor, drawHead, drawNote, drawPerson, drawPiece, drawStreet, drawVanSide,
   MOVER_COLORS, pieceColor, STRAP, TAPE, type CatPose, type Mood, type Who,
@@ -47,6 +47,8 @@ export interface ViewInfo {
   vanLabel: string;
   /** box label text (i18n) */
   label: (kind: PieceKind) => string | undefined;
+  /** a sticky note's message (own text or the quick pick) and its wish, localised */
+  note?: (n: Note) => { text: string; want: string };
 }
 
 export interface VanHandlers {
@@ -74,6 +76,8 @@ export class VanView {
   private cargo = new Container();
   private floor = new Sprite();
   private notesC = new Container();
+  /** note words sit above the pieces (they may spill a little over a neighbour) */
+  private notesLabels = new Container();
   private piecesC = new Container();
   private catSp = new Sprite();
   private hiliteG = new Graphics();
@@ -144,7 +148,7 @@ export class VanView {
     this.app.canvas.setAttribute("aria-label", "van");
     this.vanBox.addChild(this.tower, this.vanSp, this.dashCat);
     this.street.addChild(this.streetBg, this.hilde, this.vanBox, this.heads, this.ferdlSp);
-    this.cargo.addChild(this.floor, this.notesC, this.hiliteG, this.piecesC, this.catSp, this.ghostG);
+    this.cargo.addChild(this.floor, this.notesC, this.hiliteG, this.piecesC, this.notesLabels, this.catSp, this.ghostG);
     this.root.addChild(this.street, this.cargo, this.fxC, this.flash);
     this.app.stage.addChild(this.root);
     this.ferdlSp.visible = false;
@@ -374,6 +378,7 @@ export class VanView {
 
   private syncNotes(st: VanState) {
     for (const c of this.notesC.removeChildren()) c.destroy();
+    for (const c of this.notesLabels.removeChildren()) c.destroy();
     for (const n of Object.values(st.notes)) {
       const col = this.info?.color(n.by) ?? 0;
       for (const i of n.cells) {
@@ -383,15 +388,34 @@ export class VanView {
         sp.position.set(this.cx(i % 8), this.cy(Math.floor(i / 8)));
         this.notesC.addChild(sp);
       }
-      const first = n.cells.find((i) => !n.covered.includes(i));
-      const label = n.text ?? (n.preset ? `✎` : "");
-      if (first !== undefined && label && n.text) {
-        const tx = new Text({ text: label.length > 14 ? `${label.slice(0, 13)}…` : label, style: { fontFamily: "Nunito, sans-serif", fontWeight: "800", fontSize: Math.max(9, this.cell * 0.2), fill: "#2b2420", wordWrap: true, wordWrapWidth: this.cell * 1.9, align: "center" } });
-        tx.anchor.set(0.5, 0);
-        tx.position.set(this.cx((first % 8) + 0.5), this.cy(Math.floor(first / 8)) + 2);
-        this.notesC.addChild(tx);
-      }
+      this.noteLabel(n);
     }
+  }
+
+  /** The note's words on the paper: the message, then the wish; across the note's free cells. */
+  private noteLabel(n: Note) {
+    const free = n.cells.filter((i) => !n.covered.includes(i));
+    if (!free.length) return;
+    const lab = this.info?.note?.(n) ?? { text: n.text ?? "", want: "" };
+    const cut = (x: string, m: number) => (x.length > m ? `${x.slice(0, m - 1)}…` : x);
+    const body = [cut(lab.text, 34), cut(lab.want, 24)].filter(Boolean).join("\n");
+    if (!body) return;
+    const xs = free.map((i) => i % 8), ys = free.map((i) => Math.floor(i / 8));
+    const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, y0 = Math.min(...ys), y1 = Math.max(...ys) + 1;
+    const w = (x1 - x0) * this.cell, hgt = (y1 - y0) * this.cell;
+    const size = Math.max(9, Math.min(15, this.cell * (w > this.cell ? 0.26 : 0.22)));
+    const tx = new Text({
+      text: body,
+      style: {
+        fontFamily: "Nunito, sans-serif", fontWeight: "800", fontSize: size, lineHeight: size * 1.05, fill: "#2b2420",
+        stroke: { color: "#fff3a0", width: 3 }, wordWrap: true, breakWords: true, wordWrapWidth: Math.max(this.cell * 0.9, w - 4), align: "center",
+      },
+    });
+    tx.anchor.set(0.5, 0.5);
+    tx.position.set(this.cx(x0) + w / 2, this.cy(y0) + hgt / 2);
+    // shrink to the note's height when the words do not fit
+    if (tx.height > hgt + this.cell * 0.6) tx.scale.set((hgt + this.cell * 0.6) / tx.height);
+    this.notesLabels.addChild(tx);
   }
 
   private syncTower(animate: boolean) {

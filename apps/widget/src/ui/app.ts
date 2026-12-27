@@ -5,7 +5,7 @@
  * the Curb, tray and actions right. Tap targets >= 48 px, safe-area insets.
  */
 import {
-  curbPerDay, deliveriesOn, isBox, medalDef, PIECES, packedCount, SOLO_ME, type LogEntry, type MedalId, type NotePreset, type PieceKind, type Src,
+  curbPerDay, deliveriesOn, isBox, medalDef, PIECES, packedCount, SOLO_ME, type LogEntry, type MedalId, type Note, type NotePreset, type PieceKind, type Src,
 } from "@honkhilde/sim";
 import { isMuted, setMuted, sfx, unlockAudio } from "../audio";
 import { drawPerson, ICON_SVG, labelOf, MOVER_COLORS, pieceIcon } from "../art/draw";
@@ -87,6 +87,7 @@ export class App {
 
   private onStore(why: string) {
     if (why === "toast") this.drainToasts();
+    if (why === "load" || why === "change" || why === "van" || why === "sync" || why === "end" || why === "movers") this.progress();
     if (this.screen === "home") { if (why === "load" || why === "van" || why === "change" || why === "sync") this.renderRoomCard(); return; }
     if (this.game?.kind !== "room") return;
     if (why === "change" || why === "van") this.feed();
@@ -118,7 +119,16 @@ export class App {
       case "sendFailed": this.toast(t("toast.sendFailed"), "warn"); break;
       case "openState": this.toast(t(x.r === "ok" ? "toast.openOk" : x.r === "denied" ? "toast.openDenied" : "toast.openFailed")); break;
     }
-    if (this.game?.kind === "room") reportProgress(s.room, s.stars(), s.level());
+  }
+
+  /**
+   * io.marcade.progress after every change: the room's daily stars and level, or the Daily Van's
+   * stars while that is open. reportProgress() skips repeats of the same values.
+   */
+  private progress() {
+    const s = this.store, g = this.game;
+    if (g instanceof SoloGame && g.kind === "daily") { reportProgress(s.room, g.stars(), s.level()); return; }
+    if (s.loaded) reportProgress(s.room, s.stars(), s.level());
   }
 
   // ------------------------------------------------------------ home
@@ -146,6 +156,7 @@ export class App {
       this.store.room.mode === "local" ? h("p", { class: "muted center local", text: t("local") }) : null,
     ));
     this.renderRoomCard();
+    this.progress();
     this.hudTimer = window.setInterval(() => { if (!this.store.loaded) this.renderRoomCard(); }, 1000);
   }
 
@@ -163,7 +174,8 @@ export class App {
       if (v && st && !st.ended) {
         kids.push(h("small", { text: t("vanFor", { who: tk(`mover.${this.moverOf(v.gen)}`) }) }));
         kids.push(h("p", { class: "status", text: `${t("dayOf", { d: st.day + 1, n: v.days })} · ${t("packedOf", { p: packedCount(st), n: st.list.length })}` }));
-      } else kids.push(h("p", { class: "status", text: s.sync.syncing() ? t("syncing") : t("noVanSub") }));
+      } else if (s.sync.syncing()) kids.push(h("p", { class: "status", text: t("syncing") }));
+      else kids.push(h("h2", { text: t("noVan") }), h("p", { class: "status", text: t("noVanSub") }));
     }
     kids.push(this.bigBtn(t("letsPack"), undefined, "leaf big", () => { unlockAudio(); sfx("click"); this.openRoom(); }, "btn-pack"));
     card.replaceChildren(...kids.filter(Boolean) as Node[]);
@@ -230,7 +242,8 @@ export class App {
       this.renderOverlay();
       if (game.settled()) this.showEnd(true);
     });
-    if (game.kind !== "room") this.offs.push(game.on((why) => { if (why === "change") this.feed(); if (why === "end") this.showEnd(); }));
+    if (game.kind !== "room") this.offs.push(game.on((why) => { if (why === "change") { this.feed(); this.progress(); } if (why === "end") this.showEnd(); }));
+    this.progress();
     this.renderHud();
     this.renderPanel();
     this.renderOverlay();
@@ -248,6 +261,7 @@ export class App {
       stickers: g.kind === "room" ? this.store.mover.vans : 0,
       vanLabel: `${(g.mover() === "hilde2" ? "hilde" : g.mover()).toUpperCase()} · ${t("vanMoving")}`,
       label: (k) => (isBox(k) ? tk(`label.${labelOf(k)}`) : undefined),
+      note: (n) => ({ text: n.text ?? (n.preset ? tk(`preset.${n.preset}`) : ""), want: n.want ? t("noteWants", { item: tk(`kind.${n.want}`) }) : "" }),
     };
   }
 
@@ -279,7 +293,8 @@ export class App {
       const days = v.days;
       const day = t("dayOf", { d: Math.min(st.day + 1, days), n: days });
       const next = g.nextDayIn();
-      if (g.kind === "room") { main = day; sub = st.day >= days - 1 ? t("lastDay") : next !== null ? t("newBoxesIn", { t: fmtDur(next) }) : ""; }
+      if (st.ended) { main = g.kind === "room" ? t("title") : main; sub = st.ended.kind === "honk" ? t("vanGone") : t("vanTrip"); }
+      else if (g.kind === "room") { main = day; sub = st.day >= days - 1 ? t("lastDay") : next !== null ? t("newBoxesIn", { t: fmtDur(next) }) : ""; }
       else sub = day;
     }
     const tp = st?.players[g.me]?.tp ?? 0;
@@ -288,7 +303,7 @@ export class App {
       h("div", { class: "hud-title" }, h("b", { text: main }), sub ? h("small", { text: sub }) : null),
       st ? h("button", { class: "pill list-pill", onclick: () => this.listSheet(), "aria-label": t("list"), "data-testid": "list-btn" },
         h("span", { text: "📋" }), h("b", { text: `${packedCount(st)}/${st.list.length}` })) : null,
-      st ? h("div", { class: "pill tp", title: t("tp") }, h("b", { text: tp }), h("small", { text: t("tp") })) : null,
+      st ? h("button", { class: "pill tp", title: t("tpName"), "aria-label": `${t("tpName")}: ${tp}`, onclick: () => this.tpSheet(), "data-testid": "tp-btn" }, h("b", { text: tp }), h("small", { text: t("tp") })) : null,
       this.fsButton(),
       this.iconBtn(GEAR_SVG, t("settings"), () => this.settingsSheet()),
     ].filter((x): x is NonNullable<typeof x> => !!x));
@@ -308,7 +323,7 @@ export class App {
       else if (f.t === "catEscape") msgs.push(t("toast.escape"));
       else if (f.t === "ferdl") msgs.push(t("news.ferdl", { who: nm(f.by) }));
       else if (f.t === "note") msgs.push(t("news.note", { who: nm(f.by) }));
-      else if (f.t === "deliver") msgs.push(t("news.deliver", { n: f.ids.length }));
+      else if (f.t === "deliver") msgs.push(f.ids.length === 1 ? t("news.deliver1") : t("news.deliver", { n: f.ids.length }));
       else if (f.t === "rescue") msgs.push(t("news.rescue", { who: nm(f.by) }));
       else if (f.t === "dashboard") msgs.push(t("toast.dashboard"));
     }
@@ -394,14 +409,14 @@ export class App {
     });
     const allUsed = !g.placeable().some((p) => "slot" in p.src);
     tray.replaceChildren(
-      h("div", { class: "sec-head" }, h("b", { text: t("tray") }), h("small", { text: allUsed ? t("trayUsed") : this.sel ? t("tapToPlace") : "" })),
+      h("div", { class: "sec-head" }, h("b", { text: t("tray") }), h("small", { text: st.ended ? t("trayGone") : allUsed ? t("trayUsed") : this.sel ? t("tapToPlace") : "" })),
       h("div", { class: "slots" }, ...slots),
     );
     // actions
     const canFerdl = g.jammed() && !g.ferdlUsed() && !st.ended;
     actions.replaceChildren(
       this.actBtn("📝", t("notes"), () => this.startNote(), !st.ended, "note-btn"),
-      this.actBtn("📋", t("list"), () => this.listSheet(), true),
+      this.actBtn("📋", `${t("list")} ${packedCount(st)}/${st.list.length}`, () => this.listSheet(), true, "list-act"),
       this.actBtn("🧑‍🔧", t("ferdl"), () => this.startFerdl(), canFerdl, "ferdl-btn"),
       g.nextDay && g.stuck() && !st.ended ? this.actBtn("🌙", t("nextDay"), () => { g.nextDay!(); sfx("click"); }, true, "next-day") : this.actBtn("❓", t("help"), () => this.helpSheet(), true),
     );
@@ -444,7 +459,7 @@ export class App {
       else sfx("nope");
       return;
     }
-    if (!this.sel) return;
+    if (!this.sel) { this.showNoteAt(y * 8 + x); return; }
     const a = tapAnchor(this.sel.kind, x, y);
     const pv = preview(st, this.sel.kind, a.x, a.y);
     if (pv.ok) this.drop(this.sel.src, a.x, a.y);
@@ -454,6 +469,24 @@ export class App {
       setTimeout(() => this.view?.setGhost(null), reduced() ? 200 : 600);
       this.toast(t("noFit"), "warn");
     }
+  }
+
+  /** Tapping a sticky note (with nothing picked) reads it out: who wrote it, the text, the wish. */
+  private showNoteAt(i: number) {
+    const g = this.game, st = g?.st();
+    if (!g || !st) return;
+    const n = Object.values(st.notes).find((q) => q.cells.includes(i) && !q.covered.includes(i));
+    if (!n) return;
+    sfx("tick");
+    const who = n.by === g.me ? t("you") : g.name(n.by);
+    this.toast(`📝 ${who}: ${this.noteLabel(n)}`);
+  }
+
+  /** A note's message: own text, else the quick pick; plus the wished piece. */
+  private noteLabel(n: Note): string {
+    const msg = n.text ?? (n.preset ? tk(`preset.${n.preset}`) : "");
+    const want = n.want ? t("noteWants", { item: tk(`kind.${n.want}`) }) : "";
+    return [msg, want].filter(Boolean).join(" · ");
   }
 
   private cellLong(x: number, y: number) {
@@ -558,17 +591,18 @@ export class App {
       const o = this.els.overlay;
       if (!o || this.game !== g) return;
       const tp = st.players[g.me]?.tp ?? 0;
-      const who = st.ended?.by ? (st.ended.by === g.me ? t("you") : g.name(st.ended.by)) : "";
+      const by = st.ended?.by;
+      const sub = by === g.me ? t("honkSubYou") : by ? t("honkSub", { who: g.name(by) }) : t("honkSubSolo");
       const next = g.kind === "room"
         ? this.bigBtn(t("nextVan"), undefined, "leaf big", () => void this.start(next), "btn-next-van")
         : this.bigBtn(t("again"), undefined, "leaf big", () => { (g as SoloGame).reset(); this.openSolo(g.kind as "practice" | "daily", true); }, "btn-again");
       const extra = g instanceof SoloGame && g.kind === "daily" ? h("p", { text: t("dailyStars", { n: g.stars() }) }) : null;
-      if (g instanceof SoloGame && g.kind === "daily") reportProgress(this.store.room, g.stars(), this.store.level());
+      this.progress();
       o.className = "overlay dim";
       o.replaceChildren(h("div", { class: `card panel center end ${honk ? "honk" : "trip"}`, "data-testid": `end-${st.ended!.kind}` },
         h("img", { class: "hilde-sm", src: drawPerson(this.info().who, honk ? "cheer" : "sip", 90).toDataURL(), alt: "" }),
         h("h2", { text: honk ? t("honk") : t("trip") }),
-        h("p", { text: honk ? (who ? t("honkSub", { who }) : t("honkSubSolo")) : t("tripSub", { p: packedCount(st), n: st.list.length }) }),
+        h("p", { text: honk ? sub : t("tripSub", { p: packedCount(st), n: st.list.length }) }),
         extra,
         h("p", { class: "muted", text: t("yourTp", { n: tp }) }),
         next));
@@ -681,7 +715,12 @@ export class App {
   private helpSheet() {
     const cat = h("img", { class: "help-cat", alt: "" });
     void import("../art/draw").then((m) => { cat.src = m.drawCat("awake", 120).toDataURL(); });
-    this.sheet(t("help"), [cat, h("ol", { class: "help" }, ...(["help.1", "help.2", "help.3", "help.4", "help.5", "help.6"] as Key[]).map((k) => h("li", { text: t(k) })))]);
+    this.sheet(t("help"), [cat, h("ol", { class: "help" }, ...(["help.1", "help.2", "help.3", "help.4", "help.5", "help.6", "help.7"] as Key[]).map((k) => h("li", { text: t(k) })))]);
+  }
+
+  private tpSheet() {
+    const g = this.game, tp = g?.st()?.players[g.me]?.tp ?? 0;
+    this.sheet(t("tpName"), [h("p", { class: "tp-big", text: t("tpYou", { n: tp }) }), h("p", { text: t("tpHelp") })]);
   }
 
   // ------------------------------------------------------------ full screen

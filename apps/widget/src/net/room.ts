@@ -246,6 +246,13 @@ export class LocalRoom implements Room {
 
   close() { this.ch?.close(); this.ch = null; }
 
+  /** Local mode stands in for a Marcade host: medals and progress are only recorded (e2e reads them). */
+  readonly reported: { action: string; data: object }[] = [];
+  marcade(action: string, data: object): Promise<unknown> {
+    this.reported.push({ action, data });
+    return Promise.resolve({});
+  }
+
   private log(): Logged[] {
     try {
       const l = JSON.parse(localStorage.getItem(LOCAL_LOG) ?? "[]") as unknown;
