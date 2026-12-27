@@ -19,6 +19,8 @@ const en = {
   done: "Done",
   cancel: "Cancel",
   ok: "OK",
+  you: "You",
+  vanMoving: "MOVING",
   local: "Local mode: this van lives in this browser. Open a second tab with &name=B to play together.",
 
   // the room van
@@ -237,6 +239,8 @@ const de: Record<Key, string> = {
   done: "Fertig",
   cancel: "Abbrechen",
   ok: "OK",
+  you: "Du",
+  vanMoving: "UMZUG",
   local: "Lokaler Modus: Dieser Wagen lebt in diesem Browser. Öffne einen zweiten Tab mit &name=B, um zusammen zu spielen.",
 
   vanFor: "Wagen für {who}",

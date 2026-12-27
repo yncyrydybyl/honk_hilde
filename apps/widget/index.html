@@ -5,11 +5,41 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#fff7ea" />
     <title>Honk, Hilde!</title>
-    <style>html, body { margin: 0; height: 100%; background: #fff7ea; }</style>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23fff7ea'/%3E%3Crect x='30' y='18' width='26' height='18' rx='3' fill='%23d9a86c' stroke='%232b2420' stroke-width='4'/%3E%3Cpath d='M10 36h52v36H10z' fill='%237fc8a9' stroke='%232b2420' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M62 42h14q10 6 12 18v12H62z' fill='%237fc8a9' stroke='%232b2420' stroke-width='5' stroke-linejoin='round'/%3E%3Ccircle cx='26' cy='74' r='8' fill='%232b2420'/%3E%3Ccircle cx='74' cy='74' r='8' fill='%232b2420'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #fff7ea; }
+      #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: linear-gradient(#fff7ea, #f6e7cc); }
+      #splash svg { width: 120px; height: 96px; overflow: visible; }
+      /* the little van bounces on its springs, the box on the roof wobbles */
+      #splash .van { transform-box: fill-box; transform-origin: 50% 100%; animation: sp-bounce .9s infinite; }
+      #splash .box { transform-box: fill-box; transform-origin: 50% 100%; animation: sp-wobble .9s infinite; }
+      #splash .road { animation: sp-road .6s linear infinite; }
+      #splash .bar { width: 160px; height: 16px; border: 2px solid #2b2420; border-radius: 999px; background: #fff; overflow: hidden; }
+      #splash .bar i { display: block; height: 100%; width: 40%; background: #7fc8a9; border-right: 2px solid #2b2420; animation: sp-load 1.4s ease-in-out infinite alternate; }
+      @keyframes sp-bounce { 0%, 100% { transform: translateY(0) scale(1.02, .97); } 45% { transform: translateY(-5px) scale(.99, 1.02); } }
+      @keyframes sp-wobble { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg) translateY(-3px); } }
+      @keyframes sp-road { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -24; } }
+      @keyframes sp-load { from { width: 15%; } to { width: 90%; } }
+      @media (prefers-reduced-motion: reduce) { #splash .van, #splash .box, #splash .road, #splash .bar i { animation: none; } }
+    </style>
   </head>
   <body>
     <div id="game"></div>
     <div id="ui"></div>
+    <div id="splash" role="status" aria-label="Honk, Hilde! is loading">
+      <svg viewBox="0 0 120 96" aria-hidden="true">
+        <path class="road" d="M0 92h120" stroke="#2b2420" stroke-width="3" stroke-dasharray="12 12"/>
+        <g class="van">
+          <g class="box"><rect x="30" y="10" width="28" height="20" rx="3" fill="#d9a86c" stroke="#2b2420" stroke-width="4"/><rect x="41" y="10" width="6" height="20" fill="#f2d16b"/></g>
+          <path d="M8 30h62v44H8z" fill="#7fc8a9" stroke="#2b2420" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M70 38h18q12 8 14 22v14H70z" fill="#7fc8a9" stroke="#2b2420" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M75 44h11q8 5 9 13H75z" fill="#cdeef2" stroke="#2b2420" stroke-width="3"/>
+          <circle cx="82" cy="52" r="4.5" fill="#5a5560"/>
+          <circle cx="26" cy="78" r="9" fill="#2b2420"/><circle cx="86" cy="78" r="9" fill="#2b2420"/>
+        </g>
+      </svg>
+      <div class="bar"><i></i></div>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
