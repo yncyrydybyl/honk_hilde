@@ -1,0 +1,17 @@
+{
+  "name": "@honkhilde/e2e",
+  "private": true,
+  "type": "module",
+  "description": "Playwright e2e: two local tabs (?mode=local), layout sizes, and a real Element run",
+  "scripts": {
+    "test": "playwright test -c playwright.config.ts",
+    "test:local": "playwright test -c playwright.config.ts --project=local",
+    "test:sizes": "playwright test -c playwright.config.ts --project=sizes",
+    "test:element": "playwright test -c playwright.config.ts --project=element",
+    "report": "playwright show-report playwright-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.0.0"
+  }
+}
