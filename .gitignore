@@ -10,3 +10,4 @@ deploy/build-context/
 .playwright-mcp/
 .gstack/
 reports/raw/
+e2e/results/
