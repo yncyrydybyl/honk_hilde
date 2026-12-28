@@ -70,7 +70,7 @@ export class App {
       st: () => this.game?.st() ?? null,
       usable: (src) => this.usable(src),
       drop: (src, x, y) => this.drop(src, x, y),
-      select: (sel) => { this.sel = sel; this.renderPanel(); },
+      select: (sel) => { if (!sel && !this.sel) return; this.sel = sel; this.renderPanel(); },
     });
     onLang(() => { if (this.screen === "home") this.home(); else { this.renderHud(); this.renderPanel(); this.renderOverlay(); } });
     store.on((why) => this.onStore(why));

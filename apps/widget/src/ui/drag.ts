@@ -54,8 +54,14 @@ export class Drag {
     el.addEventListener("pointerdown", (e) => {
       if (!this.host.usable(src) || e.button > 0) return;
       e.preventDefault();
+      if (this.cur) this.cancel(); // a drag whose pointerup never came: drop its leftover image
       this.cur = { src, kind, el, img: null, x0: e.clientX, y0: e.clientY, on: false, pid: e.pointerId, at: null };
       (this.cur as { icon?: string }).icon = icon;
+      // A touch is implicitly captured by the element it started on. The tray and the Curb are
+      // re-rendered during a drag (selection cleared, room events), which detaches that element,
+      // and Chrome then stops delivering this pointer's moves and pointerup to window, leaving a
+      // stuck image on phones. Capture on <body>, which is never replaced.
+      try { document.body.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     });
   }
 
@@ -126,6 +132,7 @@ export class Drag {
     }
     // nothing there: the piece flies back to where it came from
     if (img.classList.contains("over")) sfx("nope");
+    if (!c.el.isConnected) { img.remove(); return; } // the tray was re-rendered meanwhile
     const r = c.el.getBoundingClientRect();
     img.classList.add("back");
     img.style.transform = `translate(${r.left}px, ${r.top}px) scale(.6)`;
