@@ -256,7 +256,7 @@ Plus, only when `clientId` is `io.element.web` or empty: the layout state `io.el
 ### 6.3 Cabinet notification rules
 
 - `{ "type": "io.honkhilde.van", "when": "sender != me", "text": "{sender} is loading a moving van for Hilde 🚚" }`
-- `{ "type": "io.honkhilde.place", "when": "sender != me", "text": "{sender} packed something into Hilde's van 📦" }` (the host rate-limits; if it cannot, drop this rule)
+- Not shipped: `{ "type": "io.honkhilde.place", "when": "sender != me", "text": "{sender} packed something into Hilde's van 📦" }`. It needs a host that rate-limits notifications, and neither the manifest spec nor the Marcade host does that yet, so the cabinet manifest has only the `van` rule. Add it back when the host can rate-limit.
 
 ### 6.4 Stretch: daily postcard in the chat (opt-in, off by default, cut first with the Garage)
 

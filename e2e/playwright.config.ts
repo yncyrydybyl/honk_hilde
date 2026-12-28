@@ -2,6 +2,7 @@
  * Honk, Hilde! e2e (standalone npm project, run from e2e/ after `npm run build -w @honkhilde/widget`).
  *
  *   npx playwright test --project=local     # two local tabs (?mode=local): place, notes, race, whole van, reload, late join
+ *   npx playwright test --project=touch     # phone touch drag (CDP touch events), no stuck image
  *   npx playwright test --project=sizes     # 380x700, 360x640, 390x844, 1280x720 in EN and DE
  *   npx playwright test --project=element   # real Element, 2 players, plain + E2EE (needs e2e/.accounts.json)
  *
@@ -10,8 +11,9 @@
  */
 import { defineConfig, devices } from "@playwright/test";
 
-export const LOCAL_PORT = 4437;
-export const HTTPS_PORT = 8457;
+/** Own ports; override with HH_LOCAL_PORT / HH_HTTPS_PORT when another run uses them. */
+export const LOCAL_PORT = Number(process.env.HH_LOCAL_PORT ?? 4437);
+export const HTTPS_PORT = Number(process.env.HH_HTTPS_PORT ?? 8457);
 
 const argv = process.argv.join(" ");
 const picked = [...argv.matchAll(/--project[= ](\S+)/g)].map((m) => m[1]);
@@ -20,7 +22,7 @@ const headless = !process.env.HEADED;
 const NO_THROTTLE = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"];
 
 const servers = [];
-if (wants("local") || wants("sizes")) {
+if (wants("local") || wants("sizes") || wants("touch")) {
   servers.push({ command: `node lib/serve.ts --port ${LOCAL_PORT} --csp`, url: `http://localhost:${LOCAL_PORT}/healthz`, reuseExistingServer: false });
 }
 if (wants("element")) {
@@ -50,6 +52,11 @@ export default defineConfig({
       name: "sizes",
       testMatch: /sizes\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${LOCAL_PORT}/`, launchOptions: { headless } },
+    },
+    {
+      name: "touch",
+      testMatch: /touch\.spec\.ts/,
+      use: { ...devices["Pixel 7"], baseURL: `http://localhost:${LOCAL_PORT}/`, launchOptions: { headless } },
     },
     {
       name: "element",

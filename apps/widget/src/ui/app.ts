@@ -177,7 +177,16 @@ export class App {
       } else if (s.sync.syncing()) kids.push(h("p", { class: "status", text: t("syncing") }));
       else kids.push(h("h2", { text: t("noVan") }), h("p", { class: "status", text: t("noVanSub") }));
     }
-    kids.push(this.bigBtn(t("letsPack"), undefined, "leaf big", () => { unlockAudio(); sfx("click"); this.openRoom(); }, "btn-pack"));
+    // No van in the room yet: one tap starts it (no second "No van yet" card in the van screen).
+    const noVan = () => s.loaded && !s.van && !s.sync.syncing();
+    kids.push(this.bigBtn(t(noVan() ? "startVan" : "letsPack"), undefined, "leaf big", () => {
+      unlockAudio();
+      sfx("click");
+      const fresh = noVan();
+      this.openRoom();
+      const btn = fresh ? this.els.overlay?.querySelector<HTMLButtonElement>('[data-testid="btn-start"]') : null;
+      if (btn) void this.start(btn);
+    }, "btn-pack"));
     card.replaceChildren(...kids.filter(Boolean) as Node[]);
   }
 

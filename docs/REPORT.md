@@ -1,6 +1,6 @@
 # Honk, Hilde! (DE: Hup, Hilde!): report
 
-Date: 2026-12-28. Status: v0.1 built, put into the Marcade Cabinet locally (uncommitted there), played on the emulator in the Marcade app. Nothing has been pushed, tagged, deployed or uploaded.
+Date: 2026-12-28. Status: v0.1 built, put into the Marcade Cabinet locally (uncommitted there), played on the emulator in the Marcade app. Hosting setup in `deploy/` (image built and checked locally with podman, never deployed). Nothing has been pushed, tagged, deployed or uploaded.
 
 ## 1. What the game is
 
@@ -43,31 +43,48 @@ Screenshots: `e2e/results/apk-01…15-*.png` (gitignored). `apk-07-drag-stuck-be
 
 **Bug found and fixed on the emulator** (commit `fdbfabd`, "drag: capture the pointer on <body>…"). On a phone, every drag froze after its first move and left the piece image stuck on screen. Cause: `Drag.start()` clears the selection, which re-rendered the tray and detached the button the touch was implicitly captured to, so Chrome stopped delivering `pointermove`/`pointerup` to `window`. The desktop Playwright tests use a mouse, which is not implicitly captured, so they never saw it. The fix captures the pointer on `document.body`, skips the re-render when the selection is already empty, and cleans up a leftover image.
 
-## 4. Open issues
+## 4. Fixed in the follow-up round (2026-12-28)
+
+- [x] **Two taps to start a van:** when the room has no van (loaded, not syncing), the home button now reads "Start a van" and one tap opens the van screen and starts the van. With a van it still reads "Let's pack!". The `local` e2e checks the label and starts with one tap (`apps/widget/src/ui/app.ts`, `renderRoomCard`).
+- [x] **Automated touch-drag test:** new Playwright project `touch` (`e2e/tests/touch.spec.ts`, Pixel 7, CDP `Input.dispatchTouchEvent`). Three rounds of a real touch drag from the tray into the van with a forced tray re-render mid-drag; each must place the piece, leave no `.drag-img`, and get `gotpointercapture` on `<body>`. Headless desktop Chromium does not reproduce the stuck image by itself (it keeps delivering moves to a detached element), so the capture check is what guards the fix: with the `setPointerCapture` line removed the spec fails ("the touch is captured on <body>": expected 1, received 0); with it, it passes.
+- [x] **Hosting setup:** `deploy/` ported from bunkerfunk (Dockerfile, `nginx/default.conf.template`, `helm/honk-hilde/`, `deploy.sh`, README, `.gitignore`). Host `honk-hilde.widgets.datanauten.de`, release/image/BuildConfig `honk-hilde`, namespace `marcade`, env prefix `HONK_` (`HONK_CONNECT_SRC`, `HONK_FRAME_ANCESTORS`, `NGINX_ENVSUBST_FILTER="^HONK_"`), `deploy.sh` builds `@honkhilde/widget`. CSP stays `default-src 'none'`, `connect-src 'self'`, and drops `'wasm-unsafe-eval'` (the game ships no WASM). The build's `<meta>` CSP lost `'wasm-unsafe-eval'` too, so the APK gets the same script policy.
+- [x] **GAME.md §6.3** now says the `place` notification rule is not shipped (no host rate-limiting yet), matching the manifest.
+- [x] e2e ports can be moved with `HH_LOCAL_PORT` / `HH_HTTPS_PORT` (defaults stay 4437/8457).
+
+Checks of this round:
+
+| What | Result |
+|---|---|
+| `npm run typecheck` | clean |
+| `npm test` | 14 files, 191 tests pass |
+| `npm run build -w @honkhilde/widget` | built; no WASM in `dist/` |
+| `npx playwright test --project=local --project=sizes --project=touch` (random high port) | 10 passed (local 1, sizes 8, touch 1) |
+| `element` e2e | not run: needs `e2e/.accounts.json`, which does not exist here |
+| Image: `podman build` of `deploy/Dockerfile` + nginx + `dist/`, run on a random high port | `/` 200 (CSP header as above, `Cache-Control: no-cache`), `/healthz` 200, hashed JS 200 with `Content-Encoding: br` + immutable cache, missing asset 404. A headless Chromium against the container started a room van with one tap and opened Practice Move with no CSP violations or errors. Container (`--rm`) and test image removed |
+
+## 5. Open issues
 
 - [ ] **Marcade app host, "Continue" after a cold start:** opening the game from the Arcade's CONTINUE card right after the app (re)started loaded the widget, but the host never sent its `capabilities` request, so the game showed "This chat app can't run game widgets yet" (`apk-10-continue-no-driver.png`). Going back and opening it from the shelf card → Play worked at once, with the same room and van. This looks like a race in the Android host (`marcade-cabinet-android`, not this repo) and probably hits every game. Not investigated further.
-- [ ] **Two taps to start a van:** "Let's pack!" on the home leads to a second "No van yet" card with "Start a van". On a first visit with no van, the home button could start the van directly.
-- [ ] **No automated touch-drag test:** the drag fix was checked by hand on the emulator only. A Playwright test with touch input (`hasTouch` + CDP `Input.dispatchTouchEvent`) would keep it fixed.
 - [ ] **Bunkerfunk is in `app.json` but was not bundled in this local build** (no `-Pmarcade.widgetDist.bunkerfunk`, as instructed). Gradle warned that it loads from the network. CI bundles it.
-- [ ] The `widgetUrl` host `honk-hilde.widgets.datanauten.de` is a placeholder (no hosting/DNS yet). The APK serves it from its assets, but Element Web cannot load it until it is hosted.
-- [ ] GAME.md §6.3 still lists the `place` notification rule. It is not in the manifest (see §2). Align GAME.md when the host gets rate limiting, or drop the rule there too.
+- [ ] **Not deployed:** `deploy/` is ready, but `https://honk-hilde.widgets.datanauten.de/` is not live until the owner runs `deploy/deploy.sh` (needs `oc login`). Element Web cannot load the game before that; the APK serves it from its assets.
+- [ ] The touch fix and the one-tap start are not yet re-checked on the emulator/device (the APK was built from `fdbfabd`).
 
-## 5. Not tested
+## 6. Not tested
 
 - A group with a second account (two players in one van on Android, the medal card in a group chat, the challenge chat card).
 - The single-game APK (`-Pmarcade.game=honk_hilde`) and its provisioning of `@honk_hilde_*` accounts (needs the provisioner redeploy).
 - `tools/build-widget-bundle.sh honk_hilde` from `bundle.git` (the repo does not exist yet). The APK was built from the local `apps/widget/dist` of commit `fdbfabd`.
 - Day rollover, Pfeffer's night move, straps, Ferdl, the honk/second-trip ending on the device. These are covered by unit tests and the local e2e with the clock shift, not on Android.
-- German UI on the device (covered by the `sizes` e2e project in the browser, not run again this time). The `element` e2e project (real Element, needs `.accounts.json`).
+- German UI on the device (covered by the `sizes` e2e project in the browser). The `element` e2e project (real Element, needs `.accounts.json`).
 - Release signing, CI, iOS, Element Web/Desktop hosting.
 
-## 6. Steps that need the owner
+## 7. Steps that need the owner
 
 1. Create the GitHub repo `yncyrydybyl/honk_hilde` and push this repo's history. Then `bundle.git`/`bundle.rev` in both `game.json` copies are real (change `bundle.git` if you pick another name).
 2. If the repo is private: a read-only deploy key on it, plus the secret `GAME_DEPLOY_KEY_HONK_HILDE` in `marcade-cabinet-android`. If it is public, CI fetches it over HTTPS and the env line in the workflow is harmless.
 3. Review and commit the uncommitted cabinet changes in `marcade-cabinet` (games/honk_hilde, docs, provisioner test) and `marcade-cabinet-android` (marcade/games/honk_hilde, app.json, workflow). Then push the Android branch (`git push --no-verify cabinet HEAD:main`, never `fork`) and let CI build. A `v*` tag releases to players.
 4. Redeploy the provisioner with `games/honk_hilde` (join links `/_cabinet/join/honk_hilde/…`, the game space `#honk_hilde:marcade.app`, the single-game APK's accounts). The Marcade app plays the game without it.
-5. Hosting/DNS for `https://honk-hilde.widgets.datanauten.de/`, and if wanted a catalog entry in the marcade-store (never run `build:store`).
-6. Look at the host "Continue" race in §4.
+5. Hosting: `oc login --web https://api.astra.dtn10.de:6443`, then `deploy/deploy.sh` (see `deploy/README.md`; DNS `*.widgets.datanauten.de` already points at the cluster). If wanted, a catalog entry in the marcade-store (never run `build:store`).
+6. Look at the host "Continue" race in §5.
 
-`bundle.rev` in both manifests = the HEAD of this repo when this report was committed. The widget code is identical to `fdbfabd`, which the tested APK was built from (later commits change docs only).
+`bundle.rev` in both manifests = `e484641` (HEAD when the first report was committed; widget code identical to `fdbfabd`, which the tested APK was built from). The follow-up commit changes widget code (one-tap start, no `'wasm-unsafe-eval'` in the meta CSP), so set `bundle.rev` in both `game.json` copies to that commit before the next APK build (cabinet repos were not touched in this round).

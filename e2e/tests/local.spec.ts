@@ -19,10 +19,11 @@ test("two tabs play a whole van: tap, note, race to the Curb, clock shift, honk 
   await open(pa, "?mode=local&name=A&lang=en");
   await open(pb, "?mode=local&name=B&lang=en");
 
-  // --- A starts the van from the home screen
+  // --- A starts the van from the home screen with one tap
   await expect(pa.getByTestId("room-card")).toContainText("No van yet");
+  // with no van yet the home button says "Start a van" and one tap starts it
+  await expect(pa.getByTestId("btn-pack")).toHaveText("Start a van");
   await pa.getByTestId("btn-pack").click();
-  await pa.getByTestId("btn-start").click();
   await expect.poll(async () => (await snap(pa)).van).not.toBeNull();
   await pb.getByTestId("btn-pack").click();
   await expect.poll(async () => (await snap(pb)).van, { message: "B sees the van" }).toBe((await snap(pa)).van);

@@ -6,6 +6,7 @@
   "scripts": {
     "test": "playwright test -c playwright.config.ts",
     "test:local": "playwright test -c playwright.config.ts --project=local",
+    "test:touch": "playwright test -c playwright.config.ts --project=touch",
     "test:sizes": "playwright test -c playwright.config.ts --project=sizes",
     "test:element": "playwright test -c playwright.config.ts --project=element",
     "report": "playwright show-report playwright-report"

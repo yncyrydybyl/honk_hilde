@@ -2,10 +2,10 @@ import { defineConfig, type Plugin } from "vite";
 
 /*
  * Production CSP (meta). The game talks to the Matrix client via postMessage only (not governed
- * by CSP); no network access is needed. `frame-ancestors` is set by the serving nginx (deploy/).
+ * by CSP); no network access is needed. No 'wasm-unsafe-eval': the game ships no WASM. `frame-ancestors` is set by the serving nginx (deploy/).
  */
 const CSP =
-  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
   "font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; media-src 'self' blob: data:; object-src 'none'; " +
   "frame-src 'none'; form-action 'none'; base-uri 'none'; manifest-src 'self'";
 
