@@ -56,8 +56,21 @@ export interface Room {
   marcade?: (action: string, data: object) => Promise<unknown>;
 }
 
+/**
+ * The first of several URL parameter names that is set. Hosts use different names: the game's own
+ * template (userId, roomId, …) or the Marcade Player's catalog template (matrix_user_id,
+ * matrix_room_id, …). A placeholder a host did not substitute ("$matrix_user_id") counts as unset.
+ */
+export function param(q: URLSearchParams, ...names: string[]): string | null {
+  for (const n of names) {
+    const v = q.get(n);
+    if (v && !v.startsWith("$")) return v;
+  }
+  return null;
+}
+
 /** The client that hosts the widget, from the MSC2873 `clientId` URL template variable. */
-export const clientIdOf = (q: URLSearchParams) => q.get("clientId") ?? q.get("client_id") ?? "";
+export const clientIdOf = (q: URLSearchParams) => param(q, "clientId", "client_id", "matrix_client_id") ?? "";
 
 /** Normalise a raw event (from the widget API or the local log); null if it is not one. */
 export function toEv(e: IRoomEvent | Record<string, unknown>): RoomEvent | null {
@@ -113,12 +126,12 @@ export class MatrixRoom implements Room {
 
   /** Must run synchronously at module load: Element sends its capabilities request once, on iframe load. */
   constructor(private api: WidgetApi, q: URLSearchParams) {
-    this.me = q.get("userId") ?? "";
+    this.me = param(q, "userId", "matrix_user_id") ?? "";
     // only a first guess: names come from m.room.member (the Player may hand over the raw mxid)
-    this.myName = q.get("displayName") ?? this.me;
-    this.widgetId = q.get("widgetId") ?? q.get("matrix_widget_id") ?? "";
+    this.myName = param(q, "displayName", "matrix_display_name") ?? this.me;
+    this.widgetId = param(q, "widgetId", "matrix_widget_id") ?? "";
     this.clientId = clientIdOf(q);
-    this.roomId = q.get("roomId") ?? q.get("matrix_room_id") ?? "";
+    this.roomId = param(q, "roomId", "matrix_room_id") ?? "";
     api.requestCapabilities(capabilitiesFor(this.clientId));
     const ack = (ev: CustomEvent<IWidgetApiRequest>) => { ev.preventDefault(); api.transport.reply(ev.detail, {}); };
     api.on(`action:${WidgetApiToWidgetAction.SendEvent}`, (ev: CustomEvent<IWidgetApiRequest>) => {
@@ -314,13 +327,13 @@ export class LocalRoom implements Room {
 
 /** Matrix mode when a widget id is set, mode != local and the page is embedded; else local. */
 export function wantsMatrix(q: URLSearchParams, embedded: boolean): boolean {
-  const widgetId = q.get("widgetId") ?? q.get("matrix_widget_id");
+  const widgetId = param(q, "widgetId", "matrix_widget_id");
   return q.get("mode") !== "local" && !!widgetId && embedded;
 }
 
 export function connectRoom(q: URLSearchParams): Room {
   if (wantsMatrix(q, window.parent !== window)) {
-    const widgetId = (q.get("widgetId") ?? q.get("matrix_widget_id"))!;
+    const widgetId = param(q, "widgetId", "matrix_widget_id")!;
     let origin: string | null = null;
     try { const p = q.get("parentUrl"); if (p) { const o = new URL(p).origin; origin = o !== "null" ? o : null; } } catch { /* keep null */ }
     return new MatrixRoom(new WidgetApi(widgetId, origin ?? undefined), q);

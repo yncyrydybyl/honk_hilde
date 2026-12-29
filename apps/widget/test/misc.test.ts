@@ -107,6 +107,9 @@ describe("i18n", () => {
     onClientLanguage("en");
     expect(getLang()).toBe("de");
     expect(t("vanFor", { who: "X" })).toBe("Wagen für X");
+    localStorage.clear();
+    initLang(new URLSearchParams("matrix_client_language=de")); // the Marcade Player's catalog template
+    expect(getLang()).toBe("de");
   });
 
   it("uses the singular for one (regression: \"Heute noch 1 Teile vom Bordstein\")", () => {

@@ -208,6 +208,18 @@ describe("MatrixRoom", () => {
     expect(room.names.get("@b:x")).toBe("Bea neu");
   });
 
+  it("reads the Marcade Player's catalog template too (matrix_user_id, …), and ignores unsubstituted placeholders", () => {
+    const api = new FakeApi();
+    // regression: with the Player's template the game had no user id (me = "")
+    const room = new MatrixRoom(api as never, q("widgetId=w1&matrix_user_id=@mira:m&matrix_room_id=!r:m&matrix_display_name=mira&matrix_client_id=io.element.marcade&userId=$matrix_user_id"));
+    expect(room.me).toBe("@mira:m");
+    expect(room.roomId).toBe("!r:m");
+    expect(room.myName).toBe("mira");
+    expect(room.clientId).toBe("io.element.marcade");
+    expect(api.caps).toEqual(capabilitiesFor("io.element.marcade"));
+    expect(wantsMatrix(q("matrix_widget_id=$matrix_widget_id"), true)).toBe(false);
+  });
+
   it("asks for more capabilities later and resolves when approved", async () => {
     const { api, room } = mk();
     const p = room.requestMore(["cap.x"]);

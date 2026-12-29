@@ -471,7 +471,7 @@ const setDocLang = (l: Lang) => { if (typeof document !== "undefined") document.
 
 export function initLang(q: URLSearchParams) {
   const nav = typeof navigator !== "undefined" ? navigator.languages?.[0] ?? navigator.language : null;
-  lang = norm(q.get("lang")) ?? norm(ls()?.getItem(LANG_KEY)) ?? norm(q.get("clientLanguage")) ?? norm(nav) ?? "en";
+  lang = norm(q.get("lang")) ?? norm(ls()?.getItem(LANG_KEY)) ?? norm(q.get("clientLanguage") ?? q.get("matrix_client_language")) ?? norm(nav) ?? "en";
   setDocLang(lang);
 }
 

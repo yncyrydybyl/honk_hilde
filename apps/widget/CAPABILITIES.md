@@ -6,6 +6,10 @@ Widget URL (add as a custom widget, e.g. `/addwidget <url>` in Element):
 https://<host>/?widgetId=$matrix_widget_id&userId=$matrix_user_id&roomId=$matrix_room_id&displayName=$matrix_display_name&theme=$org.matrix.msc2873.client_theme&clientLanguage=$org.matrix.msc2873.client_language&clientId=$org.matrix.msc2873.client_id
 ```
 
+The Marcade Player's catalog template names work too: `matrix_widget_id`, `matrix_user_id`,
+`matrix_room_id`, `matrix_display_name`, `matrix_client_id`, `matrix_client_language`. A
+placeholder the host left unsubstituted (a value starting with `$`) counts as missing.
+
 The capability list is requested synchronously at module load (`src/net/room.ts` with the list
 from `src/net/capabilities.ts`, called from `main.ts` before any `await`), because Element sends
 its single capabilities request on iframe load. `test/capabilities.test.ts` checks that the code,
@@ -64,7 +68,7 @@ Without a widget id, outside an iframe, or with `?mode=local`, the game runs off
 Dev only: `&clock=+48h` (also `-30m`, `+2d`) shifts the widget's clock in local mode, both the
 event timestamps and the display, to play through day rollovers and the end of a van.
 
-Language: `?lang=en|de` → saved choice → `clientLanguage` → browser.
+Language: `?lang=en|de` → saved choice → `clientLanguage` (or `matrix_client_language`) → browser.
 
 ## Network
 
