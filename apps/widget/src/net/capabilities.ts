@@ -8,6 +8,8 @@ import { EV } from "@honkhilde/sim";
 
 export const POWER = "m.room.power_levels";
 export const MEMBER = "m.room.member";
+/** read for room v12+: its sender and additional_creators outrank power_levels.users */
+export const CREATE = "m.room.create";
 /** Element's room widget layout (containers top/right/center; "center" = maximised). */
 export const LAYOUT = "io.element.widgets.layout";
 
@@ -33,6 +35,7 @@ export function capabilitiesFor(clientId: string): string[] {
     recvState(EV.mover),
     recvState(MEMBER),
     recvState(POWER, ""),
+    recvState(CREATE, ""),
   ];
   for (const t of TIMELINE) caps.push(sendEvent(t), recvEvent(t));
   if (layoutCapable(clientId)) caps.push(sendState(LAYOUT, ""), recvState(LAYOUT, ""));

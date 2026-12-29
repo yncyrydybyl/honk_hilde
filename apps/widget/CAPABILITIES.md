@@ -20,6 +20,7 @@ this file and `docs/GAME.md` §6.2 agree.
 | `org.matrix.msc2762.receive.state_event:io.honkhilde.mover` | read the other movers (colours, medals) |
 | `org.matrix.msc2762.receive.state_event:m.room.member` | display names on the street strip and in toasts ("Uschi got there first"); a new member gets a digest so E2EE newcomers catch up |
 | `org.matrix.msc2762.receive.state_event:m.room.power_levels#` | read only (state key `""`): may members send `io.honkhilde.mover` as state, or does it go to the timeline straight away (no 403 every session)? |
+| `org.matrix.msc2762.receive.state_event:m.room.create#` | read only (state key `""`): in room version 12 and later the room's creator (the sender) and `additional_creators` have the highest power and are not listed in `m.room.power_levels`, so the game needs this to know that the creator may press "Let everyone save" and may save state |
 | `org.matrix.msc2762.send.event:io.honkhilde.van` | start a van (any member, no power level needed) |
 | `org.matrix.msc2762.receive.event:io.honkhilde.van` | see the room's van |
 | `org.matrix.msc2762.send.event:io.honkhilde.place` | put a piece into the van |

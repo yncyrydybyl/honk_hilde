@@ -211,6 +211,20 @@ describe("Store: own mover state", () => {
     expect(a.canOpenMoverState()).toBe(false); // no requestMore on the fake, not an admin
   });
 
+  it("room v12: the creator may save state and open the mover type, though not in power_levels.users", async () => {
+    srv.post("@a:x", "m.room.create", { room_version: "12" }, "");
+    srv.post("@a:x", "m.room.power_levels", { users: {}, users_default: 0, state_default: 50, events: { "m.room.power_levels": 100 } }, "");
+    const ra = srv.client("@a:x");
+    const a = mk(ra);
+    (ra as unknown as { requestMore: () => Promise<boolean> }).requestMore = async () => true;
+    await a.load();
+    expect(a.canSaveState()).toBe(true);
+    expect(a.canOpenMoverState()).toBe(true);
+    const b = mk(srv.client("@b:x"));
+    await b.load();
+    expect(b.canSaveState()).toBe(false);
+  });
+
   it("keeps the newest power levels when the host returns state history newest first (next.marcade.app)", async () => {
     srv.post("@admin:x", "m.room.power_levels", { users: { "@admin:x": 100 }, state_default: 50 }, "");
     srv.t += 60_000;

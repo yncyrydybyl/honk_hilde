@@ -26,8 +26,8 @@ import {
   type RawEvent, type Replay, type RoomLog, type Src, type VanEv,
 } from "@honkhilde/sim";
 import { now as clockNow, utcOffset } from "./clock";
-import { MEMBER, POWER, POWER_SEND } from "./net/capabilities";
-import { canSendState, openStateFor, type PowerLevels } from "./net/power";
+import { CREATE, MEMBER, POWER, POWER_SEND } from "./net/capabilities";
+import { canSendState, creatorsOf, openStateFor, type PowerLevels } from "./net/power";
 import type { Room, RoomEvent } from "./net/room";
 import { Sync } from "./net/sync";
 
@@ -86,6 +86,8 @@ export class Store {
   pending = new Map<string, GameEv>();
   mover: Mover;
   power: PowerLevels | null = null;
+  /** room v12+ creators (sender + additional_creators of m.room.create): above every power level */
+  creators: ReadonlySet<string> = new Set();
   loaded = false;
   /** the van the room plays (chooseVan), its replay up to "now" */
   van: VanEv | null = null;
@@ -178,9 +180,10 @@ export class Store {
     const ok = await this.room.ready;
     const safe = <T>(p: Promise<T[]>) => p.catch(() => [] as T[]);
     if (ok) {
-      const [mv, pl, vans, places, notes, ferdls, mvTl, digests] = await Promise.all([
+      const [mv, pl, cr, vans, places, notes, ferdls, mvTl, digests] = await Promise.all([
         safe(this.room.readState(EV.mover)),
         safe(this.room.readState(POWER, "")),
+        safe(this.room.readState(CREATE, "")),
         safe(this.room.readTimeline(EV.van, 10)),
         safe(this.room.readTimeline(EV.place, 600)),
         safe(this.room.readTimeline(EV.note, 100)),
@@ -188,7 +191,7 @@ export class Store {
         safe(this.room.readTimeline(EV.mover, 100)),
         safe(this.room.readTimeline(EV.digest, 8)),
       ]);
-      for (const e of [...mv, ...pl, ...vans, ...places, ...notes, ...ferdls, ...mvTl, ...digests]) this.ingest(e, false);
+      for (const e of [...mv, ...pl, ...cr, ...vans, ...places, ...notes, ...ferdls, ...mvTl, ...digests]) this.ingest(e, false);
     }
     const mine = this.log.movers[this.me];
     if (mine && mine.ts > this.mover.ts) this.mover = mine;
@@ -299,6 +302,11 @@ export class Store {
         if (e.ts && this.powerTs && e.ts < this.powerTs) return;
         this.powerTs = Math.max(this.powerTs, e.ts);
         this.power = e.content;
+        if (this.loaded) this.emit("power");
+        return;
+      case CREATE:
+        if ((e.state_key ?? "") !== "") return;
+        this.creators = new Set(creatorsOf(e));
         if (this.loaded) this.emit("power");
         return;
       case MEMBER: {
@@ -582,7 +590,7 @@ export class Store {
   }
 
   /** null = unknown, try state first */
-  canSaveState(): boolean | null { return canSendState(this.power, this.me, EV.mover); }
+  canSaveState(): boolean | null { return canSendState(this.power, this.me, EV.mover, this.creators); }
 
   async saveMover() {
     this.mover = { ...this.mover, ts: Math.max(this.now(), this.mover.ts + 1) };
@@ -602,7 +610,7 @@ export class Store {
   /** Can I let every member save their mover as room state (I may change power levels, they may not)? */
   canOpenMoverState(): boolean {
     if (this.room.mode !== "matrix" || !this.power || !this.room.requestMore) return false;
-    return canSendState(this.power, this.me, POWER) === true && openStateFor(this.power, EV.mover) !== null;
+    return canSendState(this.power, this.me, POWER, this.creators) === true && openStateFor(this.power, EV.mover) !== null;
   }
 
   /** Lower io.honkhilde.mover to level 0. Asks for the power-levels capability only now (MSC2974). */

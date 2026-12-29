@@ -197,7 +197,7 @@ Everything is a room event or per-player state. All shared state (van, cat, Curb
 - **Late events** (a federated event with an earlier `ts` arriving after later ones) re-run the replay. The result converges on every client; the UI shows the new board with `jump()` and no re-animation of history.
 - **`chooseVan()`**: among valid van events, highest `gen`, then earliest `(ts, event_id)`. A van event with `gen` ≤ the gen of a van that already ended in this room is ignored. Before starting a van, `syncWait()` waits up to 4 s for a digest. The losing starter re-binds to the winner with a toast.
 - **Partial history over days**: Element answers `read_events` only from its loaded timeline (about 20 events). So: a per-room localStorage cache (`honkhilde.room.<user>|<room>`, digest shape) makes reopening instant, and the Sorting Socks **hello + digest** pattern lets late joiners, reloads and new E2EE members catch up (ranked responder delay `500 + rank·2500 + jitter`, rank ≤ 4, cancelled by another digest, at most one per 10 s; hello at most once per 20 s; the digest is sent after a join so E2EE newcomers get the key). A placement whose van is unknown triggers `hello()`.
-- **State vs timeline fallback** for `io.honkhilde.mover`: read `m.room.power_levels` up front; if state cannot be sent, send the same content as a timeline event and set `stateBlocked`. Admins get a one-time "Let everyone save" button (power-levels send requested later via MSC2974). In the cabinet, the type is listed under `send.state_event`.
+- **State vs timeline fallback** for `io.honkhilde.mover`: read `m.room.power_levels` (and `m.room.create`: in room version 12+ the creator and `additional_creators` outrank every power level and are not in `users`) up front, keeping the newest copy per state key whatever order the host returns; if state cannot be sent, send the same content as a timeline event and set `stateBlocked`. Admins get a one-time "Let everyone save" button (power-levels send requested later via MSC2974). In the cabinet, the type is listed under `send.state_event`.
 - **Names** come from `m.room.member`, never from `displayName` in the widget URL.
 - **Local test**: `?mode=local&name=A` and `&name=B` in two tabs (BroadcastChannel `honk-hilde` plus a shared localStorage log `honkhilde.local.log`, last 1500 events). A dev-only `&clock=+48h` shifts the widget's "now" (both in the LocalRoom `ts` it stamps and in the display) to test rollovers and the end.
 
@@ -235,6 +235,7 @@ org.matrix.msc2762.send.state_event:io.honkhilde.mover
 org.matrix.msc2762.receive.state_event:io.honkhilde.mover
 org.matrix.msc2762.receive.state_event:m.room.member
 org.matrix.msc2762.receive.state_event:m.room.power_levels#
+org.matrix.msc2762.receive.state_event:m.room.create#
 org.matrix.msc2762.send.event:io.honkhilde.van
 org.matrix.msc2762.receive.event:io.honkhilde.van
 org.matrix.msc2762.send.event:io.honkhilde.place

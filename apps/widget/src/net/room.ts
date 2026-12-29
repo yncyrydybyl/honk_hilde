@@ -12,7 +12,7 @@
  *   io.honkhilde.digest  timeline  a peer's compact copy of the room log (net/sync.ts)
  *
  * Read only: m.room.member (names, new members), m.room.power_levels (state or timeline for the
- * mover). Plus, only in Element Web/Desktop: io.element.widgets.layout (ui/fullscreen.ts).
+ * mover), m.room.create (room v12+: the creators outrank power_levels.users). Plus, only in Element Web/Desktop: io.element.widgets.layout (ui/fullscreen.ts).
  */
 import { WidgetApi, WidgetApiToWidgetAction, type IWidgetApiRequest, type IRoomEvent } from "matrix-widget-api";
 import { now } from "../clock";

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseShift } from "../src/clock";
 import { DICTS, getLang, initLang, onClientLanguage, setLang, t, tn, type Key } from "../src/i18n";
 import { medalName, reportMedal, reportProgress, resetReported } from "../src/net/marcade";
-import { canSendState, openStateFor, stateLevel, userLevel } from "../src/net/power";
+import { canSendState, creatorsOf, hasPrivilegedCreators, openStateFor, stateLevel, userLevel } from "../src/net/power";
 import { installStorage } from "./helpers";
 
 beforeEach(() => { installStorage(); resetReported(); setLang("en"); localStorage.clear(); });
@@ -35,6 +35,25 @@ describe("power levels", () => {
     expect((next.events as Record<string, number>)["m.room.power_levels"]).toBe(100);
     expect(openStateFor(next, "io.honkhilde.mover")).toBeNull();
     expect(canSendState(next, "@u:x", "io.honkhilde.mover")).toBe(true);
+  });
+  it("room v12: the creator and additional_creators outrank everyone without being in users", () => {
+    const create = { sender: "@alice:x", content: { room_version: "12", additional_creators: ["@carol:x", 5] } };
+    const creators = new Set(creatorsOf(create));
+    expect([...creators].sort()).toEqual(["@alice:x", "@carol:x"]);
+    const v12 = { users: { "@mod:x": 50 }, users_default: 0, state_default: 50, events: { "m.room.power_levels": 100 } };
+    // regression: the creator got users_default (0) and could not "Let everyone save"
+    expect(userLevel(v12, "@alice:x")).toBe(0);
+    expect(userLevel(v12, "@alice:x", creators)).toBe(Infinity);
+    expect(canSendState(v12, "@alice:x", "m.room.power_levels", creators)).toBe(true);
+    expect(canSendState(v12, "@carol:x", "io.honkhilde.mover", creators)).toBe(true);
+    expect(canSendState(v12, "@mod:x", "m.room.power_levels", creators)).toBe(false);
+    expect(canSendState(null, "@alice:x", "io.honkhilde.mover", creators)).toBe(true);
+    // older room versions: the creator is a normal user listed in power_levels.users
+    expect(creatorsOf({ sender: "@alice:x", content: { room_version: "11" } })).toEqual([]);
+    expect(creatorsOf({ sender: "@alice:x", content: {} })).toEqual([]);
+    expect(hasPrivilegedCreators("13")).toBe(true);
+    expect(hasPrivilegedCreators("org.matrix.hydra.11")).toBe(true);
+    expect(hasPrivilegedCreators("9")).toBe(false);
   });
   it("survives junk", () => {
     expect(userLevel({ users: "x" } as never, "@u:x")).toBe(0);
