@@ -62,6 +62,24 @@ Checks of this round:
 | `element` e2e | not run: needs `e2e/.accounts.json`, which does not exist here |
 | Image: `podman build` of `deploy/Dockerfile` + nginx + `dist/`, run on a random high port | `/` 200 (CSP header as above, `Cache-Control: no-cache`), `/healthz` 200, hashed JS 200 with `Content-Encoding: br` + immutable cache, missing asset 404. A headless Chromium against the container started a room van with one tap and opened Practice Move with no CSP violations or errors. Container (`--rm`) and test image removed |
 
+## 4a. Fixed after the multiplayer test (2026-12-29)
+
+The cross-server multiplayer test (Element Web on blackpony.club, next.marcade.app on marcade.app, plain and E2EE rooms) found these game-side bugs. Each fix has regression tests.
+
+- [x] **High: van split in E2EE rooms, moves lost silently.** New devices could not decrypt the running van, their single hello went unanswered, and after the 4 s `syncWait` "Start a van" created a second van. When the split healed, `chooseVan` (earliest wins) dropped the newer van's moves without a toast. Fixes (`net/sync.ts`, `state.ts`, `ui/app.ts`):
+  - hello is re-sent while data is missing (backoff of 20 s, 40 s, 80 s … up to 5 min, 12 tries, restarted by a peer's live game event);
+  - a client answers with its digest, unasked, when it sees a van or move of another van of its generation, or a digest that lacks its van;
+  - another digest cancels our pending answer only if it carries the same current van;
+  - "Start a van" with no van known but recent activity by others (mover state is readable even in E2EE) asks again, waits 8 s, then warns; a second tap starts anyway;
+  - everyone who placed in the losing van gets a re-bind toast with the count, also when the switch is found at load. Carrying the moves over is not possible, because pieces are dealt per van seed; today's tray is free again in the winning van.
+- [x] **State read in host order.** next.marcade.app returns `read_events` with a state key as history, newest first. The game used the oldest `m.room.power_levels`. Now it keeps the newest event per (type, state_key) by `origin_server_ts` (`latestState`), and the store and name table ignore older power-level and member events.
+- [x] **Room v12 creators.** The creator and `additional_creators` of `m.room.create` outrank everyone and are not in `power_levels.users`. They now count as such. This adds a new read-only capability, `receive.state_event:m.room.create#`, documented in CAPABILITIES.md and GAME.md §6.2. Returning players see one new consent line. **Owner step:** add the same line to both cabinet `game.json` capability lists (not touched here). Until then those hosts simply do not grant it, and the game falls back to the old behaviour.
+- [x] **German plural:** "Heute noch 1 Teil vom Bordstein" (also in English, and the strap news line), via `tn()`.
+- [x] **Player catalog template:** without a query in `add_widget_url`, the Player launches with `matrix_user_id`, `matrix_client_id` and so on. The game ran with an empty user id there. It now reads those names too and ignores unsubstituted `$…` placeholders.
+- Not game bugs, left open: the Player always passes `client_language=en` and a hard-coded dark theme, a single 401 "Could not send" in the Player, the raw room id in the Player's top bar, and the catalog `add_widget_url` without a query.
+
+Checks: `npm run typecheck` clean; `npm test` 14 files, 204 tests pass (191 before); `npm run build -w @honkhilde/widget` built; `npx playwright test --project=local` 1 passed. The multi-browser `element` e2e was not re-run.
+
 ## 5. Open issues
 
 - [ ] **Marcade app host, "Continue" after a cold start:** opening the game from the Arcade's CONTINUE card right after the app (re)started loaded the widget, but the host never sent its `capabilities` request, so the game showed "This chat app can't run game widgets yet" (`apk-10-continue-no-driver.png`). Going back and opening it from the shelf card → Play worked at once, with the same room and van. This looks like a race in the Android host (`marcade-cabinet-android`, not this repo) and probably hits every game. Not investigated further.
