@@ -10,7 +10,7 @@ import {
 import { isMuted, setMuted, sfx, unlockAudio } from "../audio";
 import { drawPerson, ICON_SVG, labelOf, MOVER_COLORS, pieceIcon } from "../art/draw";
 import { RoomGame, SoloGame, type Game } from "../game";
-import { getLang, onLang, setLang, t, tk, type Key } from "../i18n";
+import { getLang, onLang, setLang, t, tk, tn, type Key } from "../i18n";
 import { medalName, reportMedal, reportProgress } from "../net/marcade";
 import { VanView, type ViewInfo } from "../render/van";
 import type { Store, Toast } from "../state";
@@ -327,7 +327,7 @@ export class App {
     const nm = (u: string) => (u === g.me ? t("you") : g.name(u));
     for (const e of entries) for (const f of e.fx) {
       if ("by" in f && f.by === g.me && !summary) continue;
-      if (f.t === "strap") msgs.push(t("news.strap", { who: nm(f.by), n: f.lines.length }));
+      if (f.t === "strap") msgs.push(tn("news.strap", f.lines.length, { who: nm(f.by) }));
       else if (f.t === "pack") msgs.push(t("news.pack", { who: nm(f.by), item: tk(`kind.${f.kind}`) }));
       else if (f.t === "lure") msgs.push(t("news.lure", { who: nm(f.by) }));
       else if (f.t === "catMove" && f.mode === "van") msgs.push(t("news.catMove"));
@@ -390,7 +390,7 @@ export class App {
     const iconFor = (k: PieceKind) => Math.max(12, Math.min(26, Math.floor(64 / Math.max(PIECES[k].w, PIECES[k].h))));
     curb.replaceChildren(
       h("div", { class: "sec-head" }, h("b", { text: t("curb") }),
-        h("small", { text: items.length ? (left ? t("curbLeft", { n: allowance }) : t("curbNone")) : t("curbEmpty") })),
+        h("small", { text: items.length ? (left ? tn("curbLeft", allowance) : t("curbNone")) : t("curbEmpty") })),
       h("div", { class: "curb-row" }, ...items.map((c) => {
         const src: Src = { curb: c.id };
         const ok = this.usable(src);

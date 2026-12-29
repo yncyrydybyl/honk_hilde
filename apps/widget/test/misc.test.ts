@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseShift } from "../src/clock";
-import { DICTS, getLang, initLang, onClientLanguage, setLang, t, type Key } from "../src/i18n";
+import { DICTS, getLang, initLang, onClientLanguage, setLang, t, tn, type Key } from "../src/i18n";
 import { medalName, reportMedal, reportProgress, resetReported } from "../src/net/marcade";
 import { canSendState, openStateFor, stateLevel, userLevel } from "../src/net/power";
 import { installStorage } from "./helpers";
@@ -88,5 +88,17 @@ describe("i18n", () => {
     onClientLanguage("en");
     expect(getLang()).toBe("de");
     expect(t("vanFor", { who: "X" })).toBe("Wagen für X");
+  });
+
+  it("uses the singular for one (regression: \"Heute noch 1 Teile vom Bordstein\")", () => {
+    setLang("de");
+    expect(tn("curbLeft", 1)).toBe("Heute noch 1 Teil vom Bordstein");
+    expect(tn("curbLeft", 2)).toBe("Heute noch 2 Teile vom Bordstein");
+    expect(tn("news.strap", 1, { who: "Uschi" })).toBe("Uschi hat eine Reihe festgezurrt");
+    expect(tn("news.strap", 3, { who: "Uschi" })).toBe("Uschi hat 3 Reihen festgezurrt");
+    setLang("en");
+    expect(tn("curbLeft", 1)).toBe("1 curb piece left today");
+    expect(tn("curbLeft", 0)).toBe("0 curb pieces left today");
+    expect(tn("dayOf", 1, { d: 1 })).toBe("Day 1 of 1"); // no singular form: the plain key
   });
 });

@@ -40,6 +40,7 @@ const en = {
   curb: "Curb",
   curbEmpty: "The curb is empty",
   curbLeft: "{n} curb pieces left today",
+  curbLeft1: "1 curb piece left today",
   curbNone: "No curb pieces left today",
   tray: "Your boxes",
   trayUsed: "All used. New boxes tomorrow!",
@@ -161,7 +162,8 @@ const en = {
   "cat.roof": "Pfeffer naps on the roof rack.",
 
   // news strip
-  "news.strap": "{who} strapped {n} line(s)",
+  "news.strap": "{who} strapped {n} lines",
+  "news.strap1": "{who} strapped a line",
   "news.pack": "{who} packed the {item}",
   "news.lure": "{who} lured Pfeffer into the basket",
   "news.catMove": "Pfeffer moved to a new napping spot",
@@ -269,6 +271,7 @@ const de: Record<Key, string> = {
   curb: "Bordstein",
   curbEmpty: "Der Bordstein ist leer",
   curbLeft: "Heute noch {n} Teile vom Bordstein",
+  curbLeft1: "Heute noch 1 Teil vom Bordstein",
   curbNone: "Heute keine Teile mehr vom Bordstein",
   tray: "Deine Kisten",
   trayUsed: "Alle verbraucht. Morgen gibt's neue!",
@@ -380,7 +383,8 @@ const de: Record<Key, string> = {
   "cat.dashboard": "Pfeffer fährt auf dem Armaturenbrett mit.",
   "cat.roof": "Pfeffer schläft auf dem Dachgepäckträger.",
 
-  "news.strap": "{who} hat {n} Reihe(n) festgezurrt",
+  "news.strap": "{who} hat {n} Reihen festgezurrt",
+  "news.strap1": "{who} hat eine Reihe festgezurrt",
   "news.pack": "{who} hat: {item} gepackt",
   "news.lure": "{who} hat Pfeffer in den Korb gelockt",
   "news.catMove": "Pfeffer hat einen neuen Schlafplatz",
@@ -483,6 +487,12 @@ export const getLang = () => lang;
 export function t(k: Key, vars: Record<string, string | number> = {}): string {
   const s = (DICTS[lang] as Record<string, string>)[k] ?? en[k] ?? k;
   return s.replace(/\{(\w+)\}/g, (_, v: string) => String(vars[v] ?? ""));
+}
+
+/** Plural: the `<key>1` form when n is 1 (if the dictionary has one), else `<key>` with {n}. */
+export function tn(k: Key, n: number, vars: Record<string, string | number> = {}): string {
+  const one = `${k}1`;
+  return n === 1 && one in en ? t(one as Key, { ...vars, n }) : t(k, { ...vars, n });
 }
 
 /** Like t() for computed keys (kind.*, label.*, preset.*, mover.*); falls back to the key. */
