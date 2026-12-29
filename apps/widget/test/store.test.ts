@@ -124,6 +124,114 @@ describe("Store: one van for the whole room", () => {
     expect(await start(b)).toBe("exists");
   });
 
+  it("E2EE split (regression): a rival van gets our digest, the loser re-binds and is told its pieces do not count", async () => {
+    // A plays van A, then closes the game
+    const ra = srv.client("@a:x");
+    const a = mk(ra);
+    await a.load();
+    await start(a);
+    srv.t += 60_000;
+    const p0 = spot(a);
+    await a.place(p0.src, p0.x, p0.y);
+    a.saveCache();
+    const vanA = a.van!.id;
+    a.dispose();
+    srv.clients = srv.clients.filter((c) => c !== ra);
+    // C: a new device that cannot decrypt anything older; nobody answers its hello, it starts van B
+    srv.window = 0;
+    srv.t += 60_000;
+    const rc = srv.client("@c:x");
+    const c = mk(rc);
+    await c.load();
+    const pStart = c.startVan(true);
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await pStart).toBe("ok");
+    expect(c.van!.id).not.toBe(vanA);
+    srv.t += 60_000;
+    const q = spot(c);
+    expect(await c.place(q.src, q.x, q.y)).toBe(true);
+    // A opens the game again (its cache knows van A; van B is out of its window). Its hello gets
+    // C's digest with van B only; A must answer with van A, which wins (earlier start)
+    const a2 = mk(srv.client("@a:x"));
+    await a2.load();
+    expect(a2.van!.id).toBe(vanA);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(a2.van!.id).toBe(vanA);
+    expect(c.van!.id).toBe(vanA); // no split
+    const rb = toastsOf(c, "rebound");
+    expect(rb.length).toBe(1);
+    expect(rb[0]).toMatchObject({ by: "@a:x", lost: 1 });
+    // today's boxes are free again in van A
+    const r = spot(c);
+    expect(await c.place(r.src, r.x, r.y)).toBe(true);
+    expect(c.rep!.st.players["@c:x"]!.placed).toBe(1);
+  });
+
+  it("E2EE (regression): no van known but others played recently: Start warns (busy), hello is re-sent until a peer answers", async () => {
+    const ra = srv.client("@a:x");
+    const a = mk(ra);
+    await a.load();
+    await start(a);
+    srv.t += 60_000;
+    const p0 = spot(a);
+    await a.place(p0.src, p0.x, p0.y);
+    await a.saveMover(); // mover state: readable by every member, even a new E2EE device
+    a.saveCache();
+    const vanA = a.van!.id;
+    a.dispose();
+    srv.clients = srv.clients.filter((x) => x !== ra);
+    srv.window = 0;
+    srv.t += 60_000;
+    const rc = srv.client("@c:x");
+    const c = mk(rc);
+    await c.load();
+    expect(c.van).toBeNull();
+    expect(c.othersRecent()).toBe(true);
+    const ps = c.startVan();
+    await vi.advanceTimersByTimeAsync(4100 + 8100);
+    expect(await ps).toBe("busy");
+    expect(rc.sent.filter((e) => e.type === EV.van).length).toBe(0);
+    await c.saveMover(); // A will know C's mover, so A itself sends no hello at load
+    // A opens the game later, without playing; only C's re-sent hello can reach it
+    const a2 = mk(srv.client("@a:x"));
+    await a2.load();
+    for (let i = 0; i < 60 && !c.van; i++) { await vi.advanceTimersByTimeAsync(1000); c.tick(); }
+    expect(c.van?.id).toBe(vanA);
+    expect(rc.sent.filter((e) => e.type === EV.hello).length).toBeGreaterThanOrEqual(2);
+    expect(await start(c)).toBe("exists");
+  });
+
+  it("answers a rival van of the same generation (or a move in one) with a digest, without being asked", async () => {
+    const a = mk(srv.client("@a:x"));
+    await a.load();
+    await start(a);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(a.sync.pending()).toBe(false);
+    const v = a.van!;
+    srv.t += 60_000;
+    const b = srv.post("@c:x", EV.van, { v: 1, gen: v.gen, seed: 7, off: v.off, days: v.days, crew: 1, adj: 0 });
+    expect(a.van!.id).toBe(v.id);
+    expect(a.sync.pending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(srv.log.filter((e) => e.type === EV.digest && e.sender === "@a:x").length).toBe(1);
+    await vi.advanceTimersByTimeAsync(11_000);
+    srv.post("@c:x", EV.place, { v: 1, van: b.event_id, day: 0, src: { slot: 0 }, x: 0, y: 0 });
+    expect(a.sync.pending()).toBe(true);
+  });
+
+  it("a forced start skips the warning", async () => {
+    srv.post("@b:x", EV.mover, { v: 1, color: 1, medals: [], garage: 0, vans: 0, ts: srv.t }, "@b:x");
+    const c = mk(srv.client("@c:x"));
+    await c.load();
+    expect(c.othersRecent()).toBe(true);
+    const p = c.startVan();
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(await p).toBe("busy");
+    const p2 = c.startVan(true);
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await p2).toBe("ok");
+  });
+
   it("a late joiner who cannot read history catches up through hello + digest", async () => {
     const a = mk(srv.client("@a:x"));
     await a.load();

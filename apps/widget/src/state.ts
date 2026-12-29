@@ -53,13 +53,17 @@ export const localpart = (uid: string) => uid.replace(/^@/, "").split(":")[0] ??
 const ACTIVITY_MAX = 2000;
 /** How often the store re-checks the day, the end and credits. */
 const TICK_MS = 1000;
+/** Others played within this window (a van runs up to 10 days): "Start a van" warns before a second van. */
+export const RECENT_MS = 10 * 86_400_000;
+/** After that warning: how long startVan waits for an answer to the fresh hello. */
+export const START_WAIT_MS = 8000;
 
 export type Toast =
   | { k: "bounced"; by: string }
   | { k: "taken" }
   | { k: "nofit" }
   | { k: "invalid" }
-  | { k: "rebound"; by: string }
+  | { k: "rebound"; by: string; lost: number }
   | { k: "medal"; id: MedalId }
   | { k: "credit"; n: number }
   | { k: "sendFailed" }
@@ -144,6 +148,7 @@ export class Store {
       enabled: room.mode === "matrix",
       send: (t, c) => room.send(t, c),
       build: (re) => this.digest(re),
+      current: () => this.van?.id ?? "",
       active: () => this.recentActive(30 * 60_000),
       now: this.wall,
       random: this.random,
@@ -177,6 +182,8 @@ export class Store {
     // listen first: the room buffers what arrived before (Element's one update_state push)
     this.room.onEvent((e) => this.ingest(e, true));
     this.loadCache();
+    // the van this device played last time (from the cache): if the room turns out to play another, say so
+    const cachedVan = this.pickVan(this.now())?.id ?? "";
     const ok = await this.room.ready;
     const safe = <T>(p: Promise<T[]>) => p.catch(() => [] as T[]);
     if (ok) {
@@ -199,6 +206,7 @@ export class Store {
     this.loaded = true;
     this.sync.loaded();
     this.refresh(true);
+    if (cachedVan && this.van && this.van.id !== cachedVan) this.rebound(cachedVan);
     this.emit("load");
     if (ok && this.needsSync()) this.sync.hello();
     if (this.opts.ticker !== false) this.tickTimer = setInterval(() => this.tick(), TICK_MS);
@@ -210,6 +218,28 @@ export class Store {
     if (this.moverTimer) clearTimeout(this.moverTimer);
     if (this.cacheTimer) clearTimeout(this.cacheTimer);
     this.sync.dispose();
+  }
+
+  /**
+   * Still missing data that only the others can tell us (re-sent hellos, net/sync.ts retry): no van
+   * although others played here recently, or recent events of a van we do not know.
+   */
+  wantsSync(): boolean {
+    if (!this.van) return this.othersRecent();
+    const t = this.now();
+    for (const e of Object.values(this.log.events)) if (!this.log.vans[e.van] && Math.abs(t - e.ts) <= RECENT_MS) return true;
+    return false;
+  }
+
+  /**
+   * Did other players show activity recently (their mover state, readable even in E2EE rooms where
+   * a new device cannot decrypt the van, or a move of theirs)? Then a van probably runs.
+   */
+  othersRecent(): boolean {
+    const t = this.now();
+    for (const [u, m] of Object.entries(this.log.movers)) if (u !== this.me && m.ts && Math.abs(t - m.ts) <= RECENT_MS) return true;
+    // moves we have but whose van we lack (a hello alone is no sign of a running van)
+    return Object.values(this.log.events).some((e) => e.sender !== this.me && Math.abs(t - e.ts) <= RECENT_MS);
   }
 
   /** After loading: is anything missing that only the other players can tell us? */
@@ -251,12 +281,18 @@ export class Store {
   ingest(e: RoomEvent, live: boolean) {
     const raw: RawEvent = e;
     if (e.type.startsWith("io.honkhilde.")) this.act(e.sender, e.ts);
+    // a peer is playing right now (never on hello/digest: two clients missing data would ping-pong)
+    const peerNow = live && this.loaded && e.sender !== this.me;
+    if (peerNow && e.type !== EV.hello && e.type !== EV.digest && e.type.startsWith("io.honkhilde.") && this.wantsSync()) this.sync.peer();
     switch (e.type) {
       case EV.van: {
         const v = parseVan(raw);
         if (!v) return;
+        const fresh = !this.log.vans[v.id];
         this.log.vans[v.id] = v;
         this.localTs.delete(v.id);
+        // somebody started a second van of our generation: they may not know ours, send them a digest
+        if (peerNow && fresh) this.rivalVan(v.id, v.gen);
         break;
       }
       case EV.place: case EV.note: case EV.ferdl: {
@@ -267,6 +303,8 @@ export class Store {
         this.localTs.delete(g.id);
         // a placement whose van we do not know: ask the room
         if (this.loaded && !this.log.vans[g.van]) this.sync.hello();
+        // someone plays another van than ours: they may not know ours
+        if (peerNow) this.rivalVan(g.van, this.log.vans[g.van]?.gen);
         break;
       }
       case EV.mover: {
@@ -285,16 +323,18 @@ export class Store {
         if (this.loaded && live) this.sync.onHello(e.sender, e.event_id);
         return;
       case EV.digest: {
-        if (live) this.sync.onDigest(e.sender);
         const d = parseDigest(raw);
+        if (live) this.sync.onDigest(e.sender, d ? d.vans[0]?.id ?? "" : undefined);
         if (!d) return;
         for (const g of d.events) this.act(g.sender, g.ts);
         const n = mergeDigest(this.log, d, this.me);
         const mine = this.log.movers[this.me];
         if (mine && mine !== this.mover && mine.ts > this.mover.ts) this.mover = mine;
-        if (!n) return;
-        if (live && this.loaded) this.emit("sync");
-        break;
+        if (n && this.loaded) { this.refresh(); this.saveCacheSoon(); }
+        // the sender's copy lacks the van the room plays (ours still wins after the merge): send ours
+        if (peerNow && this.van && !this.ended.has(this.van.id) && !d.vans.some((v) => v.id === this.van!.id)) this.sync.schedule();
+        if (n && live && this.loaded) this.emit("sync");
+        return;
       }
       case POWER:
         if ((e.state_key ?? "") !== "") return;
@@ -328,6 +368,14 @@ export class Store {
     if (this.loaded) { this.refresh(); this.saveCacheSoon(); }
   }
 
+  /** A live van or move of another van than ours: if it is a rival of the same generation, answer with our digest. */
+  private rivalVan(id: string, gen: number | undefined) {
+    const cur = this.van;
+    if (!cur || id === cur.id || this.ended.has(cur.id)) return;
+    if (gen !== undefined && gen !== cur.gen) return;
+    this.sync.schedule();
+  }
+
   // ------------------------------------------------------------ replay
 
   /** All events of a van, our pending ones included. */
@@ -354,14 +402,19 @@ export class Store {
     return `${this.alias.get(e.id) ?? e.id}:${e.outcome}`;
   }
 
-  /** Re-run the replay (after any change, and on every tick so the day rolls over on screen). */
-  refresh(force = false) {
-    const t = this.now();
+  /** Which van the room plays at `t` (chooseVan); fills `ended`. */
+  private pickVan(t: number): VanEv | null {
     this.ended.clear();
     const vans = Object.values(this.log.vans);
     for (const v of vans) if (replay(v, this.eventsOf(v.id, false), t).st.ended) this.ended.add(v.id);
+    return chooseVan(vans, this.ended);
+  }
+
+  /** Re-run the replay (after any change, and on every tick so the day rolls over on screen). */
+  refresh(force = false) {
+    const t = this.now();
     const prevId = this.van?.id ?? "";
-    this.van = chooseVan(vans, this.ended);
+    this.van = this.pickVan(t);
     if (!this.van) {
       this.rep = null;
       this.shown = [];
@@ -387,12 +440,27 @@ export class Store {
 
   private onVanChanged(prevId: string) {
     const v = this.van!;
-    // we started a van, but somebody else's start won (chooseVan): re-bind with a toast
-    if (prevId && this.myStarted.has(prevId) && v.sender !== this.me && !this.ended.has(prevId)) this.toast({ k: "rebound", by: v.sender });
+    if (prevId) this.rebound(prevId);
     this.lastVanId = v.id;
     this.endWatch = null;
     this.settled = this.settledVan === v.id;
     this.emit("van");
+  }
+
+  /**
+   * The room moved from van `prevId` to the current van (chooseVan: the earliest start of the highest
+   * generation wins). If we started the losing van or placed in it, say so: those placements stay in
+   * the old van and do not count. They cannot be carried over (pieces are dealt per van seed, so a
+   * slot or Curb piece of one van means another piece, or none, in the other), but the player's
+   * boxes and Curb picks for today are free again in the winning van.
+   */
+  private rebound(prevId: string) {
+    const v = this.van;
+    if (!v || v.id === prevId || this.ended.has(prevId)) return;
+    const prev = this.log.vans[prevId];
+    const lost = this.eventsOf(prevId).filter((e) => e.sender === this.me && e.k === "place").length;
+    const started = this.myStarted.has(prevId) || prev?.sender === this.me;
+    if (lost > 0 || (started && v.sender !== this.me)) this.toast({ k: "rebound", by: v.sender, lost });
   }
 
   /** Toasts for our own events whose outcome changed (raced to the Curb, already taken, ...). */
@@ -461,6 +529,7 @@ export class Store {
       if (r.end) { this.settled = true; this.settledVan = st.van.id; this.emit("end"); }
     }
     this.credit();
+    if (this.wantsSync()) this.sync.retry();
   }
 
   /** Honk credit for every fully packed van I placed in (idempotent per van id). */
@@ -537,12 +606,22 @@ export class Store {
 
   /**
    * Start a van. Waits for a digest first if our hello is still out, so we do not start a second
-   * van next to a running one. Double starts settle by chooseVan (the loser re-binds with a toast).
+   * van next to a running one. With no van known but recent activity by others it asks once more
+   * and answers "busy" (the UI then offers "Start a new van anyway" = force). Double starts settle
+   * by chooseVan (the loser re-binds with a toast).
    */
-  async startVan(): Promise<"ok" | "exists" | "failed"> {
+  async startVan(force = false): Promise<"ok" | "exists" | "busy" | "failed"> {
     await this.sync.syncWait();
     this.refresh();
     if (!this.canStart()) return "exists";
+    // others played here recently but no van reached us (E2EE: a new device cannot decrypt it):
+    // ask again, wait a little longer, and only start on a second, explicit tap ("busy")
+    if (!force && !this.van && this.othersRecent()) {
+      this.sync.peer();
+      await this.sync.syncWait(START_WAIT_MS);
+      this.refresh();
+      return this.canStart() ? "busy" : "exists";
+    }
     const cur = this.van;
     const end = cur && this.rep?.st.ended;
     const prev = cur && end ? { gen: cur.gen, adj: cur.adj, ended: end.kind } : null;

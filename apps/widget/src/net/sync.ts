@@ -5,8 +5,11 @@
  * off) answers with io.honkhilde.digest. Peers also send one when they see a new member join, so
  * E2EE newcomers get a copy encrypted after they joined.
  *
- * Rules: hello at most once per 20 s; at most one digest of ours per 10 s; a pending answer is
- * cancelled when someone else's digest shows up first; nobody above rank 4 answers.
+ * Rules: hello at most once per 20 s; while data is still missing the store re-sends it with a
+ * backoff (20 s, 40 s, 80 s … at most every 5 min, 12 tries), starting over when a peer shows
+ * game activity (never on a hello or digest, so two clients that both miss data do not ping-pong); at most one digest of ours per 10 s; a pending answer is cancelled
+ * when someone else's digest for the same current van shows up first (a digest for another van, or
+ * none, leaves it: the asker may only hear about our van from us); nobody above rank 4 answers.
  *
  * Pure scheduling: all I/O and time come in through `SyncDeps`, so the rules are unit tested.
  */
@@ -15,6 +18,9 @@ import { EV, responderDelay, type DigestContent } from "@honkhilde/sim";
 export const HELLO_EVERY_MS = 20_000;
 export const DIGEST_EVERY_MS = 10_000;
 export const SYNC_WAIT_MS = 4000;
+/** Longest gap between re-sent hellos, and how many go out before only peer activity restarts them. */
+export const HELLO_MAX_MS = 5 * 60_000;
+export const HELLO_TRIES = 12;
 /** A join seen in the first seconds after load is the room's history, not a new member. */
 export const JOIN_QUIET_MS = 8000;
 
@@ -27,6 +33,8 @@ export interface SyncDeps {
   send(type: string, content: object): Promise<unknown>;
   /** the digest to send (pending events never go in), split into 1..4 parts */
   build(re?: string): DigestContent[];
+  /** id of the van this client plays ("" or undefined: none) */
+  current?(): string | undefined;
   /** users active recently (ranking for the responder delay) */
   active(): string[];
   /** local wall time for rate limits (never the shifted game clock) */
@@ -43,6 +51,8 @@ export class Sync {
   private gotSinceHello = false;
   private waiters: (() => void)[] = [];
   private loadedAt = 0;
+  /** hellos since the last peer activity (backoff) */
+  private tries = 0;
   sentHellos = 0;
   sentDigests = 0;
 
@@ -58,9 +68,27 @@ export class Sync {
     if (this.lastHello && t - this.lastHello < HELLO_EVERY_MS) return false;
     this.lastHello = t;
     this.gotSinceHello = false;
+    this.tries++;
     this.sentHellos++;
     void this.d.send(EV.hello, { v: 1 }).catch(() => undefined);
     return true;
+  }
+
+  /**
+   * The store still misses data (no van although others played, or events of an unknown van):
+   * ask again, 20 s, 40 s, 80 s … apart (at most 5 min), up to HELLO_TRIES times.
+   */
+  retry(): boolean {
+    if (!this.d.enabled || this.tries >= HELLO_TRIES) return false;
+    const gap = Math.min(HELLO_MAX_MS, HELLO_EVERY_MS * 2 ** Math.max(0, this.tries - 1));
+    if (this.lastHello && this.d.now() - this.lastHello < gap) return false;
+    return this.hello();
+  }
+
+  /** Someone else is active right now (a live event of theirs) while we miss data: restart the backoff and ask. */
+  peer(): boolean {
+    this.tries = 0;
+    return this.retry();
   }
 
   /** A hello of ours is still waiting for its first digest. */
@@ -88,10 +116,14 @@ export class Sync {
     this.schedule();
   }
 
-  /** A digest arrived (ours: the echo; someone else's: cancel our answer, wake syncWait). */
-  onDigest(sender: string) {
+  /**
+   * A digest arrived (ours: the echo; someone else's: wake syncWait). `van` is the digest's current
+   * van ("" none, undefined: not a valid digest). Our pending answer is cancelled only when that is
+   * our van too: a digest that lacks our van does not tell the asker about it.
+   */
+  onDigest(sender: string, van?: string) {
     if (sender === this.d.me) { this.lastDigest = this.d.now(); return; }
-    if (this.timer) { this.d.clearTimeout(this.timer); this.timer = null; }
+    if (this.timer && van !== undefined && van === (this.d.current?.() ?? "")) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.gotSinceHello = true;
     const w = this.waiters;
     this.waiters = [];

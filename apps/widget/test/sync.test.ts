@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DIGEST_EVERY_MS, HELLO_EVERY_MS, JOIN_QUIET_MS, Sync, type SyncDeps } from "../src/net/sync";
+import { DIGEST_EVERY_MS, HELLO_EVERY_MS, HELLO_MAX_MS, HELLO_TRIES, JOIN_QUIET_MS, Sync, type SyncDeps } from "../src/net/sync";
 
 /** Deterministic timers driven by the test. */
-function harness(me: string, active: string[] = [], enabled = true) {
+function harness(me: string, active: string[] = [], enabled = true, current = "") {
   let t = 1000;
   let id = 0;
   const timers = new Map<number, { at: number; f: () => void }>();
@@ -12,6 +12,7 @@ function harness(me: string, active: string[] = [], enabled = true) {
     send: async (type, c) => { sent.push([type, c]); },
     build: (re) => [{ v: 1, part: 0, of: 2, vans: [], who: [], evs: [], movers: {}, ...(re ? { re } : {}) }, { v: 1, part: 1, of: 2, vans: [], who: [], evs: [], movers: {} }],
     active: () => active,
+    current: () => current,
     now: () => t,
     random: () => 0,
     setTimeout: (f, ms) => { timers.set(++id, { at: t + ms, f }); return id as never; },
@@ -65,7 +66,7 @@ describe("hello + digest scheduling", () => {
     const h = harness("@b:x", ["@a:x"]);
     h.s.onHello("@c:x", "$h");
     expect(h.s.pending()).toBe(true);
-    h.s.onDigest("@a:x");
+    h.s.onDigest("@a:x", "");
     expect(h.s.pending()).toBe(false);
     await h.advance(10_000);
     expect(h.sent).toEqual([]);
@@ -126,5 +127,47 @@ describe("hello + digest scheduling", () => {
     void h.s.syncWait().then(() => { done = true; });
     await h.advance(4000);
     expect(done).toBe(true);
+  });
+
+  it("re-sends hello while data is missing, with a backoff, and starts over on peer activity", async () => {
+    const h = harness("@a:x");
+    const hellos = () => h.sent.filter(([t]) => t === "io.honkhilde.hello").length;
+    expect(h.s.retry()).toBe(true); // the first one goes at once
+    await h.advance(HELLO_EVERY_MS - 1);
+    expect(h.s.retry()).toBe(false);
+    await h.advance(1);
+    expect(h.s.retry()).toBe(true); // 20 s
+    await h.advance(2 * HELLO_EVERY_MS - 1);
+    expect(h.s.retry()).toBe(false);
+    await h.advance(1);
+    expect(h.s.retry()).toBe(true); // 40 s
+    for (let i = 0; i < 40; i++) { await h.advance(HELLO_MAX_MS); h.s.retry(); }
+    expect(hellos()).toBe(HELLO_TRIES); // gives up after HELLO_TRIES
+    await h.advance(HELLO_MAX_MS);
+    expect(h.s.retry()).toBe(false);
+    // a peer plays: start over, ask now
+    expect(h.s.peer()).toBe(true);
+    expect(hellos()).toBe(HELLO_TRIES + 1);
+    // but never more than once per 20 s, however busy the peers are
+    expect(h.s.peer()).toBe(false);
+  });
+
+  it("keeps its answer when the other digest lacks our van (regression: van split in E2EE rooms)", async () => {
+    const h = harness("@b:x", ["@a:x"], true, "$ours");
+    h.s.onHello("@c:x", "$h");
+    h.s.onDigest("@a:x", "$theirs"); // another van: the asker would never hear of ours
+    expect(h.s.pending()).toBe(true);
+    h.s.onDigest("@a:x", ""); // a digest without any van
+    expect(h.s.pending()).toBe(true);
+    h.s.onDigest("@a:x", undefined); // not a valid digest
+    expect(h.s.pending()).toBe(true);
+    await h.advance(10_000);
+    expect(h.sent.map(([t]) => t)).toContain("io.honkhilde.digest");
+    h.s.onHello("@d:x", "$h2");
+    await h.advance(DIGEST_EVERY_MS);
+    h.s.onHello("@d:x", "$h3");
+    expect(h.s.pending()).toBe(true);
+    h.s.onDigest("@a:x", "$ours"); // the same van: someone else told them
+    expect(h.s.pending()).toBe(false);
   });
 });

@@ -60,6 +60,8 @@ export class App {
   private newsTimer = 0;
   private hudTimer = 0;
   private bootAt = Date.now();
+  /** "Start a van" answered busy (others played, no van seen yet): the next tap starts anyway */
+  private forceStart = false;
   private endShown = "";
   private sheetEl: HTMLElement | null = null;
 
@@ -108,7 +110,7 @@ export class App {
       case "taken": this.toast(t("toast.taken"), "warn"); break;
       case "nofit": this.toast(t("toast.nofit"), "warn"); break;
       case "invalid": this.toast(t("toast.invalid"), "warn"); break;
-      case "rebound": this.toast(t("toast.rebound", { who: s.name(x.by) })); break;
+      case "rebound": this.toast(x.lost ? tn("toast.reboundLost", x.lost, { who: s.name(x.by) }) : t("toast.rebound", { who: s.name(x.by) }), x.lost ? "warn" : "info"); break;
       case "medal": {
         reportMedal(s.room, x.id);
         this.toast(t("toast.medal", { icon: medalIcon(x.id), name: medalName(x.id) }), "medal");
@@ -568,10 +570,10 @@ export class App {
       if (!s.loaded) { o.append(h("div", { class: "card panel center" }, h("p", { text: t("bootWaiting", { s: Math.floor((Date.now() - this.bootAt) / 1000) }) }))); return; }
       if (!s.van) {
         o.classList.add("dim");
-        const btn = this.bigBtn(t("startVan"), undefined, "leaf big", () => void this.start(btn), "btn-start");
+        const btn = this.bigBtn(t(this.forceStart ? "startAnyway" : "startVan"), undefined, "leaf big", () => void this.start(btn), "btn-start");
         o.append(h("div", { class: "card panel center" },
           h("img", { class: "hilde-sm", src: drawPerson("hilde", "happy", 90).toDataURL(), alt: "" }),
-          h("h2", { text: t("noVan") }), h("p", { text: s.sync.syncing() ? t("syncing") : t("noVanSub") }), btn));
+          h("h2", { text: t("noVan") }), h("p", { text: s.sync.syncing() ? t("syncing") : this.forceStart ? t("startBusy") : t("noVanSub") }), btn));
         return;
       }
     }
@@ -583,9 +585,13 @@ export class App {
     btn.disabled = true;
     btn.textContent = t("starting");
     unlockAudio();
-    const r = await this.store.startVan();
+    const r = await this.store.startVan(this.forceStart);
     if (r === "failed") { this.toast(t("startFailed"), "warn"); btn.disabled = false; btn.textContent = t("startVan"); }
-    else sfx("horn");
+    else if (r === "busy") {
+      // others played here recently but their van has not reached us: a second tap starts anyway
+      this.forceStart = true;
+      this.toast(t("startBusy"), "warn");
+    } else { this.forceStart = false; sfx("horn"); }
     this.renderOverlay();
   }
 
