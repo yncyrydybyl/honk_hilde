@@ -211,6 +211,21 @@ describe("Store: own mover state", () => {
     expect(a.canOpenMoverState()).toBe(false); // no requestMore on the fake, not an admin
   });
 
+  it("keeps the newest power levels when the host returns state history newest first (next.marcade.app)", async () => {
+    srv.post("@admin:x", "m.room.power_levels", { users: { "@admin:x": 100 }, state_default: 50 }, "");
+    srv.t += 60_000;
+    srv.post("@admin:x", "m.room.power_levels", { users: { "@admin:x": 100 }, state_default: 50, events: { [EV.mover]: 0 } }, "");
+    const ra = srv.client("@a:x");
+    ra.stateHistory = true;
+    const a = mk(ra);
+    await a.load();
+    expect(a.canSaveState()).toBe(true);
+    expect(await a.saveMover()).toBe("state");
+    // an old copy pushed later does not win either
+    ra.deliver({ ...srv.log[0]!, event_id: "$old-again" });
+    expect(a.canSaveState()).toBe(true);
+  });
+
   it("takes other movers only when newer, and never someone else's state under my key", async () => {
     const a = mk(srv.client("@a:x"));
     await a.load();

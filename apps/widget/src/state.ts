@@ -111,6 +111,9 @@ export class Store {
   private shown: string[] = [];
   private outcomes = new Map<string, Outcome>();
   private stateBlocked = false;
+  /** origin_server_ts of the power levels we hold, and of each member event (older copies are ignored) */
+  private powerTs = 0;
+  private memberTs = new Map<string, number>();
   private moverTimer: ReturnType<typeof setTimeout> | null = null;
   private cacheTimer: ReturnType<typeof setTimeout> | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -292,12 +295,18 @@ export class Store {
       }
       case POWER:
         if ((e.state_key ?? "") !== "") return;
+        // a host may hand us history (newest first): never let an older copy replace a newer one
+        if (e.ts && this.powerTs && e.ts < this.powerTs) return;
+        this.powerTs = Math.max(this.powerTs, e.ts);
         this.power = e.content;
         if (this.loaded) this.emit("power");
         return;
       case MEMBER: {
         const uid = e.state_key;
         if (!uid) return;
+        const seen = this.memberTs.get(uid) ?? 0;
+        if (e.ts && seen && e.ts < seen) return;
+        this.memberTs.set(uid, Math.max(seen, e.ts));
         const join = e.content.membership === "join";
         const isNew = join && !this.joined.has(uid);
         if (join) this.joined.add(uid); else this.joined.delete(uid);

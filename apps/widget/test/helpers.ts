@@ -61,6 +61,8 @@ export class FakeRoom implements Room {
   /** while set, send() waits for it (the server answer is slow) */
   gate: Promise<void> | null = null;
   stateForbidden = false;
+  /** read state like next.marcade.app's rust-sdk driver: the whole history, newest first */
+  stateHistory = false;
   private subs: ((e: RoomEvent) => void)[] = [];
   medals: { action: string; data: object }[] = [];
 
@@ -78,6 +80,7 @@ export class FakeRoom implements Room {
     for (const e of q) this.subs.forEach((f) => f(e));
   }
   async readState(type: string, stateKey?: string) {
+    if (this.stateHistory) return this.srv.log.filter((e) => e.type === type && e.state_key !== undefined && (stateKey === undefined || e.state_key === stateKey)).reverse();
     const latest = new Map<string, RoomEvent>();
     for (const e of this.srv.log) if (e.type === type && e.state_key !== undefined && (stateKey === undefined || e.state_key === stateKey)) latest.set(e.state_key, e);
     return [...latest.values()];

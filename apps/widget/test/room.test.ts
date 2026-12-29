@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setShift } from "../src/clock";
 import { capabilitiesFor } from "../src/net/capabilities";
-import { LOCAL_LOG, LOCAL_LOG_MAX, LocalRoom, MatrixRoom, toEv, wantsMatrix, type RoomEvent } from "../src/net/room";
+import { latestState, LOCAL_LOG, LOCAL_LOG_MAX, LocalRoom, MatrixRoom, toEv, wantsMatrix, type RoomEvent } from "../src/net/room";
 import { installStorage, settle } from "./helpers";
 
 const q = (s: string) => new URLSearchParams(s);
@@ -23,6 +23,16 @@ describe("toEv", () => {
     expect(toEv({ type: "x", sender: "@a:b", content: [1, 2] })!.content).toEqual({});
     expect(toEv({ type: 3, sender: "@a:b" } as never)).toBeNull();
     expect(toEv(null as never)).toBeNull();
+  });
+});
+
+describe("latestState", () => {
+  it("keeps the newest event per (type, state_key) in any host order", () => {
+    const ev = (type: string, key: string | undefined, ts: number, id: string): RoomEvent => ({ type, sender: "@a:x", content: { id }, event_id: id, ts, state_key: key });
+    const hist = [ev("m.room.power_levels", "", 300, "$new"), ev("m.room.member", "@b:x", 250, "$bnew"), ev("m.room.power_levels", "", 100, "$old"), ev("m.room.member", "@b:x", 50, "$bold"), ev("m.room.member", "@c:x", 10, "$c"), ev("x", undefined, 999, "$tl")];
+    const ids = (l: RoomEvent[]) => l.map((e) => e.event_id).sort();
+    expect(ids(latestState(hist))).toEqual(["$bnew", "$c", "$new"]);
+    expect(ids(latestState([...hist].reverse()))).toEqual(["$bnew", "$c", "$new"]);
   });
 });
 
@@ -107,7 +117,11 @@ class FakeApi {
   async sendContentLoaded() { this.calls.push("contentLoaded"); }
   hasCapability(c: string) { return this.approved.has(c); }
   async updateRequestedCapabilities() { this.calls.push("update"); }
-  async readStateEvents(type: string) { return type === "m.room.member" ? [{ type, sender: "@a:x", state_key: "@a:x", content: { displayname: "Anni" } }] : []; }
+  stateHistory: Record<string, unknown>[] | null = null;
+  async readStateEvents(type: string) {
+    if (this.stateHistory) return this.stateHistory.filter((e) => e.type === type);
+    return type === "m.room.member" ? [{ type, sender: "@a:x", state_key: "@a:x", content: { displayname: "Anni" } }] : [];
+  }
   async readRoomEvents() { return [{ type: "t", sender: "@a:x", event_id: "$1", origin_server_ts: 1, content: {} }, { type: "t", sender: "@a:x", state_key: "", content: {} }]; }
   async sendStateEvent() { this.calls.push("sendState"); }
   async sendRoomEvent() { return { event_id: "$new" }; }
@@ -174,6 +188,24 @@ describe("MatrixRoom", () => {
     expect(await room.send("t", {})).toEqual({ event_id: "$new" });
     await room.marcade("io.marcade.medal", { id: "first_klonk" });
     expect(api.sentActions).toEqual([["io.marcade.medal", { id: "first_klonk" }]]);
+  });
+
+  it("reads state as the newest copy per key when the host returns history newest first", async () => {
+    const { api, room } = mk();
+    api.stateHistory = [
+      { type: "m.room.power_levels", sender: "@a:x", state_key: "", event_id: "$p2", origin_server_ts: 200, content: { users_default: 0, events: { x: 0 } } },
+      { type: "m.room.member", sender: "@b:x", state_key: "@b:x", event_id: "$m2", origin_server_ts: 150, content: { membership: "join", displayname: "Bea neu" } },
+      { type: "m.room.power_levels", sender: "@a:x", state_key: "", event_id: "$p1", origin_server_ts: 100, content: { users_default: 0 } },
+      { type: "m.room.member", sender: "@b:x", state_key: "@b:x", event_id: "$m1", origin_server_ts: 50, content: { membership: "join", displayname: "Bea alt" } },
+    ];
+    expect((await room.readState("m.room.power_levels", "")).map((e) => e.event_id)).toEqual(["$p2"]);
+    api.onceH.get("ready")!();
+    await room.ready;
+    await settle(10);
+    expect(room.names.get("@b:x")).toBe("Bea neu");
+    // an older member event pushed later does not overwrite the newer name
+    api.fire("update_state", { state: [api.stateHistory[3]] });
+    expect(room.names.get("@b:x")).toBe("Bea neu");
   });
 
   it("asks for more capabilities later and resolves when approved", async () => {

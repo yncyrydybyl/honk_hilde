@@ -74,6 +74,23 @@ export function toEv(e: IRoomEvent | Record<string, unknown>): RoomEvent | null 
   };
 }
 
+/**
+ * Only the newest event per (type, state_key), by origin_server_ts. Hosts disagree on what
+ * read_events with a state key returns: Element gives the current state, next.marcade.app (rust-sdk
+ * driver) gives history from /messages, newest first, old m.room.power_levels and m.room.member
+ * included. Taking the last one read would pick the oldest. Ties keep the one seen first.
+ */
+export function latestState(events: readonly RoomEvent[]): RoomEvent[] {
+  const best = new Map<string, RoomEvent>();
+  for (const e of events) {
+    if (e.state_key === undefined) continue;
+    const k = JSON.stringify([e.type, e.state_key]);
+    const o = best.get(k);
+    if (!o || e.ts > o.ts) best.set(k, e);
+  }
+  return [...best.values()];
+}
+
 // ---------------------------------------------------------------- Matrix
 
 /** Events buffered before anybody listens (Element pushes the room state once, right after approval). */
@@ -92,6 +109,7 @@ export class MatrixRoom implements Room {
   private buf: RoomEvent[] | null = [];
   private langSubs: ((l?: string) => void)[] = [];
   private shook = false;
+  private nameTs = new Map<string, number>();
 
   /** Must run synchronously at module load: Element sends its capabilities request once, on iframe load. */
   constructor(private api: WidgetApi, q: URLSearchParams) {
@@ -139,12 +157,15 @@ export class MatrixRoom implements Room {
   }
 
   private emit(e: RoomEvent) {
-    if (e.type === MEMBER && e.state_key) this.noteName(e.state_key, e.content.displayname);
+    if (e.type === MEMBER && e.state_key) this.noteName(e.state_key, e.content.displayname, e.ts);
     if (this.buf) { if (this.buf.length < BUF_MAX) this.buf.push(e); return; }
     this.subs.forEach((f) => f(e));
   }
 
-  private noteName(uid: string, n: unknown) {
+  private noteName(uid: string, n: unknown, ts = 0) {
+    const seen = this.nameTs.get(uid) ?? 0;
+    if (ts && seen && ts < seen) return; // an older member event than the one we have
+    this.nameTs.set(uid, Math.max(seen, ts));
     if (typeof n !== "string" || !n.trim()) return;
     const name = n.trim().slice(0, 64);
     this.names.set(uid, name);
@@ -153,7 +174,7 @@ export class MatrixRoom implements Room {
 
   private async loadNames() {
     try {
-      for (const e of await this.readState(MEMBER)) if (e.state_key) this.noteName(e.state_key, e.content.displayname);
+      for (const e of await this.readState(MEMBER)) if (e.state_key) this.noteName(e.state_key, e.content.displayname, e.ts);
     } catch { /* names are cosmetic */ }
   }
 
@@ -162,7 +183,7 @@ export class MatrixRoom implements Room {
   // never pass a room id: Element would treat it as cross-room access (playbook B2.1)
   async readState(type: string, stateKey?: string) {
     const r = await this.api.readStateEvents(type, 200, stateKey);
-    return r.map(toEv).filter((e): e is RoomEvent => !!e);
+    return latestState(r.map(toEv).filter((e): e is RoomEvent => !!e && e.type === type));
   }
   async readTimeline(type: string, limit: number) {
     const r = await this.api.readRoomEvents(type, limit);
